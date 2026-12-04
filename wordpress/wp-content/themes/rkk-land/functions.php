@@ -28,6 +28,16 @@ add_action('after_setup_theme', static function (): void {
     ]);
 });
 
+/**
+ * Проверка, открыт ли сайт на локальном хосте (чтобы не слать тестовые хиты в боевую Метрику/GA4).
+ */
+function rkk_is_local_host(): bool
+{
+    $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
+    $host = (string) preg_replace('/:\d+$/', '', $host);
+    return $host === '' || $host === 'localhost' || $host === '127.0.0.1' || $host === '::1' || str_ends_with($host, '.local');
+}
+
 add_action('wp_enqueue_scripts', static function (): void {
     // Локальные шрифты Montserrat + Manrope (без зависимости от Google Fonts)
     wp_enqueue_style(
@@ -62,7 +72,7 @@ add_action('wp_enqueue_scripts', static function (): void {
     $js_path = get_template_directory() . '/assets/js/theme.js';
     $js_ver  = file_exists($js_path) ? (string) filemtime($js_path) : RKK_THEME_VERSION;
     wp_enqueue_script('rkk-theme-js', get_template_directory_uri() . '/assets/js/theme.js', $deps, $js_ver, true);
-    $ym_id = class_exists(Settings::class) ? preg_replace('/\D+/', '', Settings::get('yandex_metrika_id')) : '';
+    $ym_id = (!rkk_is_local_host() && class_exists(Settings::class)) ? preg_replace('/\D+/', '', Settings::get('yandex_metrika_id')) : '';
     wp_localize_script('rkk-theme-js', 'RkkSite', [
         'restUrl'   => esc_url_raw(rest_url('rkk/v1')),
         'siteUrl'   => esc_url_raw(home_url('/')),
@@ -887,14 +897,37 @@ add_action('wp_head', static function (): void {
         ]);
     }
 
-    // Яндекс.Метрика (если указан ID в настройках)
-    $ym_id = preg_replace('/\D+/', '', Settings::get('yandex_metrika_id'));
-    if ($ym_id !== '') {
-        ?>
-        <script>(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,"script","https://mc.yandex.ru/metrika/tag.js","ym");ym(<?php echo esc_js($ym_id); ?>,"init",{clickmap:true,trackLinks:true,accurateTrackBounce:true,webvisor:true});</script>
-        <?php
+    // Аналитика (Яндекс.Метрика + Google Analytics GA4) — не выводится на localhost, чтобы не портить боевую статистику
+    if (!rkk_is_local_host()) {
+        $ym_id = preg_replace('/\D+/', '', Settings::get('yandex_metrika_id'));
+        if ($ym_id !== '') {
+            ?>
+            <script>(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};m[i].l=1*new Date();for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})(window,document,"script","https://mc.yandex.ru/metrika/tag.js?id=<?php echo esc_js($ym_id); ?>","ym");ym(<?php echo esc_js($ym_id); ?>,"init",{ssr:true,webvisor:true,clickmap:true,ecommerce:"dataLayer",referrer:document.referrer,url:location.href,accurateTrackBounce:true,trackLinks:true});</script>
+            <?php
+        }
+
+        $ga_id = trim(Settings::get('google_analytics_id'));
+        if ($ga_id !== '' && preg_match('/^(G|AW|GT)-[A-Z0-9]+$/i', $ga_id)) {
+            ?>
+            <script async src="https://www.googletagmanager.com/gtag/js?id=<?php echo esc_attr($ga_id); ?>"></script>
+            <script>window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}gtag("js",new Date());gtag("config","<?php echo esc_js($ga_id); ?>");</script>
+            <?php
+        }
     }
 }, 5);
+
+/**
+ * Носкрипт-пиксель Яндекс.Метрики в начале <body> (валидный HTML5).
+ */
+add_action('wp_body_open', static function (): void {
+    if (!class_exists(Settings::class) || rkk_is_local_host()) {
+        return;
+    }
+    $ym_id = preg_replace('/\D+/', '', Settings::get('yandex_metrika_id'));
+    if ($ym_id !== '') {
+        echo '<noscript><div><img src="https://mc.yandex.ru/watch/' . esc_attr($ym_id) . '" style="position:absolute; left:-9999px;" alt="" /></div></noscript>' . "\n";
+    }
+});
 
 /**
  * Удобный хелпер для получения URL архива каталога.
