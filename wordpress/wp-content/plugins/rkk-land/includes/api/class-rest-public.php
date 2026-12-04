@@ -10,6 +10,7 @@ namespace RkkLand\Api;
 use RkkLand\Listing_Service;
 use RkkLand\Plot_Repository;
 use RkkLand\Post_Types;
+use RkkLand\Services\Email_Notifier;
 use RkkLand\Services\Telegram_Notifier;
 use WP_REST_Request;
 use WP_REST_Response;
@@ -189,14 +190,17 @@ class Rest_Public
         update_post_meta($id, '_rkk_lead_ua', $ua);
         update_post_meta($id, '_rkk_lead_status', 'new');
 
-        // Отправка в Telegram (ошибка доставки не должна ломать ответ пользователю)
-        $tg_msg = Telegram_Notifier::format_lead_message([
+        $lead_data = [
+            'id'         => (int) $id,
             'name'       => $name,
             'phone'      => $phone,
             'comment'    => $comment,
             'source_url' => $source,
-        ]);
-        Telegram_Notifier::send_message($tg_msg);
+        ];
+
+        // Отправка уведомлений по Email и в Telegram (ошибка доставки не ломает ответ пользователю)
+        Email_Notifier::send_lead_notification($lead_data);
+        Telegram_Notifier::send_message(Telegram_Notifier::format_lead_message($lead_data));
 
         return new WP_REST_Response([
             'success' => true,

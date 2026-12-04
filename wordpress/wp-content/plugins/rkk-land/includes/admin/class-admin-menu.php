@@ -472,6 +472,71 @@ class Admin_Menu
                 </div>
 
                 <div class="rkk-card">
+                    <h2>📧 Уведомления о заявках по Email (SMTP)</h2>
+                    <table class="form-table">
+                        <tr>
+                            <th>Отправлять заявки на Email</th>
+                            <td>
+                                <input type="hidden" name="rkk[email_notify_enabled]" value="0">
+                                <label>
+                                    <input type="checkbox" name="rkk[email_notify_enabled]" value="1" <?php checked($s['email_notify_enabled'], '1'); ?>>
+                                    <strong>Включить оповещения о новых заявках по электронной почте</strong>
+                                </label>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Адреса получателей</th>
+                            <td>
+                                <textarea name="rkk[email_notify_recipients]" rows="3" class="large-text" placeholder="manager1@example.com&#10;manager2@proton.me"><?php echo esc_textarea($s['email_notify_recipients']); ?></textarea>
+                                <p class="description">Можно указать <strong>несколько адресов</strong> — каждый с новой строки или через запятую.</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>SMTP-сервер и порт</th>
+                            <td>
+                                <input type="text" name="rkk[smtp_host]" value="<?php echo esc_attr($s['smtp_host']); ?>" class="regular-text" placeholder="smtp.yandex.ru">
+                                <input type="number" name="rkk[smtp_port]" value="<?php echo esc_attr($s['smtp_port']); ?>" class="small-text" placeholder="465">
+                                <select name="rkk[smtp_encryption]">
+                                    <option value="ssl" <?php selected($s['smtp_encryption'], 'ssl'); ?>>SSL (порт 465)</option>
+                                    <option value="tls" <?php selected($s['smtp_encryption'], 'tls'); ?>>STARTTLS (порт 587)</option>
+                                    <option value="none" <?php selected($s['smtp_encryption'], 'none'); ?>>Без шифрования</option>
+                                </select>
+                                <p class="description">Яндекс Почта: <code>smtp.yandex.ru</code>, порт <code>465</code>, <code>SSL</code>. Mail.ru: <code>smtp.mail.ru</code>, порт <code>465</code>, <code>SSL</code>.</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>SMTP Логин (почта отправителя)</th>
+                            <td>
+                                <input type="email" name="rkk[smtp_user]" value="<?php echo esc_attr($s['smtp_user']); ?>" class="regular-text" placeholder="your-box@yandex.ru">
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>SMTP Пароль приложения</th>
+                            <td>
+                                <input type="password" name="rkk[smtp_password]" value="<?php echo esc_attr($s['smtp_password']); ?>" class="regular-text" autocomplete="new-password" placeholder="Пароль приложения">
+                                <p class="description">Для Яндекс Почты создайте отдельный пароль приложения типа «Почта» на <a href="https://id.yandex.ru/security/app-passwords" target="_blank" rel="noopener noreferrer">id.yandex.ru/security/app-passwords</a> (обычный пароль от входа не подойдёт).</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Имя и адрес отправителя</th>
+                            <td>
+                                <input type="text" name="rkk[smtp_from_name]" value="<?php echo esc_attr($s['smtp_from_name']); ?>" class="regular-text" placeholder="РКК Земля">
+                                <input type="email" name="rkk[smtp_from_email]" value="<?php echo esc_attr($s['smtp_from_email']); ?>" class="regular-text" placeholder="Пусто = как SMTP Логин">
+                                <p class="description">Для Яндекс Почты оставьте адрес отправителя пустым (Яндекс требует совпадения с SMTP-логином).</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Тест отправки Email</th>
+                            <td>
+                                <button type="button" class="button" id="rkk-btn-check-email">Отправить тестовое письмо</button>
+                                <span id="rkk-email-result" style="margin-left:10px;"></span>
+                                <p class="description">Сначала нажмите «Сохранить все настройки» внизу страницы, затем запустите тест.</p>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="rkk-card">
                     <h2>📨 Уведомления Telegram</h2>
                     <table class="form-table">
                         <tr><th>Bot Token</th><td><input type="text" name="rkk[tg_bot_token]" value="<?php echo esc_attr($s['tg_bot_token']); ?>" class="regular-text"></td></tr>

@@ -59,6 +59,17 @@ class Settings
             'tg_proxy_user'     => '',
             'tg_proxy_password' => '',
 
+            // Уведомления о заявках по Email (SMTP)
+            'email_notify_enabled'    => '0',
+            'email_notify_recipients' => '',
+            'smtp_host'               => 'smtp.yandex.ru',
+            'smtp_port'               => '465',
+            'smtp_encryption'         => 'ssl',
+            'smtp_user'               => '',
+            'smtp_password'           => '',
+            'smtp_from_name'          => 'РКК Земля',
+            'smtp_from_email'         => '',
+
             // Страницы и карта контактов
             'contacts_map_iframe' => '<iframe src="https://yandex.ru/map-widget/v1/?um=constructor%3A3b2e50185e134c71df3b8434922b7f9d9a3b537c084a4b0df8f6c51701efd9ed&amp;source=constructor" width="100%" height="400" frameborder="0"></iframe>',
             'privacy_policy'      => '',

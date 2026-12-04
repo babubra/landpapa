@@ -35,6 +35,7 @@ require_once RKK_LAND_DIR . 'includes/class-legacy-migrator.php';
 require_once RKK_LAND_DIR . 'includes/services/class-nspd-client.php';
 require_once RKK_LAND_DIR . 'includes/services/class-dadata-client.php';
 require_once RKK_LAND_DIR . 'includes/services/class-telegram-notifier.php';
+require_once RKK_LAND_DIR . 'includes/services/class-email-notifier.php';
 
 // REST API
 require_once RKK_LAND_DIR . 'includes/api/class-rest-public.php';

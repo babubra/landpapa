@@ -13,6 +13,7 @@ use RkkLand\Owner_Repository;
 use RkkLand\Plot_Repository;
 use RkkLand\Post_Types;
 use RkkLand\Services\DaData_Client;
+use RkkLand\Services\Email_Notifier;
 use RkkLand\Services\Nspd_Client;
 use RkkLand\Services\Telegram_Notifier;
 use WP_REST_Request;
@@ -186,6 +187,12 @@ class Rest_Admin
         register_rest_route(self::NAMESPACE, '/admin/settings/check-telegram', [
             'methods'             => 'POST',
             'callback'            => [self::class, 'check_telegram'],
+            'permission_callback' => [self::class, 'can_manage'],
+        ]);
+
+        register_rest_route(self::NAMESPACE, '/admin/settings/check-email', [
+            'methods'             => 'POST',
+            'callback'            => [self::class, 'check_email'],
             'permission_callback' => [self::class, 'can_manage'],
         ]);
     }
@@ -598,6 +605,12 @@ class Rest_Admin
     public static function check_telegram(): WP_REST_Response
     {
         $res = Telegram_Notifier::send_message('✅ Проверка связи: уведомления о заявках с сайта настроены.');
+        return new WP_REST_Response($res, 200);
+    }
+
+    public static function check_email(): WP_REST_Response
+    {
+        $res = Email_Notifier::send_test();
         return new WP_REST_Response($res, 200);
     }
 }

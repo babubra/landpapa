@@ -529,4 +529,21 @@
       }
     });
   }
+
+  const checkEmailBtn = document.getElementById("rkk-btn-check-email");
+  if (checkEmailBtn) {
+    checkEmailBtn.addEventListener("click", async () => {
+      const out = document.getElementById("rkk-email-result");
+      out.textContent = "Отправка тестового письма...";
+      try {
+        const r = await api("/settings/check-email", { method: "POST" });
+        const toList = Array.isArray(r.recipients) && r.recipients.length ? r.recipients.join(", ") : "—";
+        out.textContent = r.success
+          ? `✅ Отправлено на ${toList} (${r.elapsed_ms} мс)`
+          : `❌ Ошибка: ${r.error}`;
+      } catch (err) {
+        out.textContent = "❌ " + err.message;
+      }
+    });
+  }
 })();
