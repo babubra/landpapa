@@ -1,0 +1,14 @@
+# Секреты окружения и дампы миграции
+.env
+migration/
+backups/
+
+# Зависимости и временные сборки Node (устанавливаются только внутри Docker)
+node_modules/
+wp-content/**/node_modules/
+wp-content/**/assets/dist/*.map
+
+# Логи и кэш
+*.log
+.DS_Store
+Thumbs.db

@@ -1,0 +1,102 @@
+services:
+  db:
+    image: mariadb:11.4
+    container_name: rkk_wp_db
+    restart: always
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --innodb-buffer-pool-size=512M
+    environment:
+      MARIADB_DATABASE: ${DB_NAME:-rkk_wordpress}
+      MARIADB_USER: ${DB_USER:-rkk_wp}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
+    volumes:
+      - rkk_wp_db:/var/lib/mysql
+    networks:
+      - rkk_wp_net
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    container_name: rkk_wp_redis
+    restart: always
+    command: ["redis-server", "--maxmemory", "128mb", "--maxmemory-policy", "allkeys-lru"]
+    networks:
+      - rkk_wp_net
+
+  wordpress:
+    image: wordpress:php8.3-fpm-alpine
+    container_name: rkk_wp_fpm
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    environment:
+      WORDPRESS_DB_HOST: db:3306
+      WORDPRESS_DB_NAME: ${DB_NAME:-rkk_wordpress}
+      WORDPRESS_DB_USER: ${DB_USER:-rkk_wp}
+      WORDPRESS_DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      WORDPRESS_TABLE_PREFIX: wp_
+      WORDPRESS_DEBUG: "false"
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_CACHE', true);
+        define('WP_REDIS_HOST', 'redis');
+        define('WP_REDIS_PORT', 6379);
+        define('FS_METHOD', 'direct');
+        define('DISALLOW_FILE_EDIT', true);
+        define('WP_ENVIRONMENT_TYPE', 'production');
+        if (isset($$_SERVER['HTTP_X_FORWARDED_PROTO']) && $$_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') {
+            $$_SERVER['HTTPS'] = 'on';
+        }
+    volumes:
+      - rkk_wp_core:/var/www/html
+      - ./docker/php/uploads.ini:/usr/local/etc/php/conf.d/rkk-uploads.ini:ro
+      - ./wp-content/plugins/rkk-land:/var/www/html/wp-content/plugins/rkk-land
+      - ./wp-content/themes/rkk-land:/var/www/html/wp-content/themes/rkk-land
+    networks:
+      - rkk_wp_net
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: rkk_wp_nginx
+    restart: always
+    depends_on:
+      - wordpress
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - rkk_wp_core:/var/www/html:ro
+      - rkk_wp_nginx_cache:/var/cache/nginx
+      - ./docker/nginx/prod.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./wp-content/plugins/rkk-land:/var/www/html/wp-content/plugins/rkk-land:ro
+      - ./wp-content/themes/rkk-land:/var/www/html/wp-content/themes/rkk-land:ro
+      - ./certbot/conf:/etc/letsencrypt:ro
+      - ./certbot/www:/var/www/certbot:ro
+    networks:
+      - rkk_wp_net
+
+  certbot:
+    image: certbot/certbot:latest
+    container_name: rkk_wp_certbot
+    profiles: ["ssl"]
+    volumes:
+      - ./certbot/conf:/etc/letsencrypt
+      - ./certbot/www:/var/www/certbot
+
+volumes:
+  rkk_wp_db:
+  rkk_wp_core:
+  rkk_wp_nginx_cache:
+
+networks:
+  rkk_wp_net:
+    driver: bridge

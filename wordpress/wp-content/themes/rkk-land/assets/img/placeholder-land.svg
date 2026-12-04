@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#365314"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="500" fill="url(#sky)"/>
+  <path d="M0 360 Q200 300 420 350 T800 330 L800 500 L0 500 Z" fill="#65a30d" opacity="0.45"/>
+  <path d="M0 400 Q260 355 520 395 T800 380 L800 500 L0 500 Z" fill="#90b329" opacity="0.8"/>
+  <circle cx="660" cy="110" r="46" fill="#ecfccb" opacity="0.22"/>
+  <text x="50%" y="48%" text-anchor="middle" fill="#ffffff" font-family="sans-serif" font-size="28" font-weight="700" opacity="0.85">РКК Земля — Калининградская область</text>
+</svg>

@@ -1,0 +1,18 @@
+{
+  "name": "rkk-land-theme",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "sync-vendor": "node ./scripts/sync-vendor.mjs",
+    "build": "npm run sync-vendor && tailwindcss -i ./assets/src/input.css -o ./assets/dist/theme.css --minify",
+    "watch": "tailwindcss -i ./assets/src/input.css -o ./assets/dist/theme.css --watch"
+  },
+  "devDependencies": {
+    "@fontsource/manrope": "^5.2.5",
+    "@fontsource/montserrat": "^5.2.5",
+    "@tailwindcss/cli": "^4.1.0",
+    "leaflet": "^1.9.4",
+    "leaflet.markercluster": "^1.5.3",
+    "tailwindcss": "^4.1.0"
+  }
+}
