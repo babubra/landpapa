@@ -57,7 +57,7 @@ while (have_posts()) :
     $similar        = Listing_Service::get_similar_listings($listing_id, 4);
     $map_first_mode = !empty($map_plots) && count($gallery) <= 1;
     ?>
-    <main class="container mx-auto max-w-7xl px-4 py-8">
+    <main class="container mx-auto px-4 py-8">
         <!-- Хлебные крошки (с полной иерархией Район -> Посёлок) -->
         <nav class="mb-4 flex flex-wrap items-center gap-2 text-sm text-muted-foreground" aria-label="Хлебные крошки">
             <a href="<?php echo esc_url(home_url('/')); ?>" class="hover:text-primary">Главная</a>

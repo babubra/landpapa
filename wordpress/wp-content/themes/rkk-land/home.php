@@ -5,7 +5,7 @@
 
 get_header();
 ?>
-<main class="container mx-auto max-w-7xl px-4 py-8">
+<main class="container mx-auto px-4 py-8">
     <h1 class="text-3xl md:text-4xl font-bold mb-6">Новости и статьи</h1>
     <?php if (have_posts()) : ?>
         <div class="grid gap-6 md:grid-cols-3">

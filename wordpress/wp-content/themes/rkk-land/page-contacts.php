@@ -10,11 +10,20 @@ get_header();
 $phone    = Settings::get('site_phone', '+7 (4012) 12-34-56');
 $email    = Settings::get('site_email', 'info@rkkland.ru');
 $address  = Settings::get('site_address', 'г. Калининград, ул. Брамса, 40');
-$hours_wd = Settings::get('site_work_hours_weekdays', 'Пн–Пт: 9:00 – 18:00');
-$hours_we = Settings::get('site_work_hours_weekend', 'Сб: 10:00 – 16:00, Вс: выходной');
-$iframe   = Settings::get('contacts_map_iframe');
+$hours_wd   = Settings::get('site_work_hours_weekdays', 'Пн–Пт: 9:00 – 18:00');
+$hours_we   = Settings::get('site_work_hours_weekend', 'Сб: 10:00 – 16:00, Вс: выходной');
+$legal_name = Settings::get('company_legal_name', '');
+$inn        = Settings::get('company_inn', '');
+$ogrn       = Settings::get('company_ogrn', '');
+$iframe     = Settings::get('contacts_map_iframe');
 ?>
-<main class="container mx-auto max-w-7xl px-4 py-8 space-y-8">
+<main class="container mx-auto px-4 py-8 space-y-8">
+    <nav class="flex flex-wrap items-center gap-2 text-sm text-muted-foreground" aria-label="Хлебные крошки">
+        <a href="<?php echo esc_url(home_url('/')); ?>" class="hover:text-primary">Главная</a>
+        <span>/</span>
+        <span class="text-foreground"><?php the_title(); ?></span>
+    </nav>
+
     <h1 class="text-3xl md:text-4xl font-bold"><?php the_title(); ?></h1>
 
     <div class="grid gap-6 lg:grid-cols-3">
@@ -38,6 +47,21 @@ $iframe   = Settings::get('contacts_map_iframe');
                     <div><?php echo esc_html($hours_wd); ?></div>
                     <div><?php echo esc_html($hours_we); ?></div>
                 </div>
+                <?php if ($legal_name !== '' || $inn !== '' || $ogrn !== '') : ?>
+                    <div class="pt-2 border-t text-xs text-muted-foreground space-y-0.5">
+                        <div class="font-semibold text-foreground">Реквизиты</div>
+                        <?php if ($legal_name !== '') : ?>
+                            <div><?php echo esc_html($legal_name); ?></div>
+                        <?php endif; ?>
+                        <?php if ($inn !== '' || $ogrn !== '') : ?>
+                            <div>
+                                <?php echo $inn !== '' ? 'ИНН: ' . esc_html($inn) : ''; ?>
+                                <?php echo ($inn !== '' && $ogrn !== '') ? ' • ' : ''; ?>
+                                <?php echo $ogrn !== '' ? 'ОГРН: ' . esc_html($ogrn) : ''; ?>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                <?php endif; ?>
             </div>
             <button type="button" data-open-callback class="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground cursor-pointer">
                 Заказать обратный звонок

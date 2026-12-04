@@ -24,7 +24,7 @@ $hub           = class_exists(Listing_Service::class) ? Listing_Service::get_seo
 </div><!-- /.flex-1 -->
 
 <footer class="border-t bg-muted/50 mt-12">
-    <div class="container mx-auto max-w-7xl px-4 py-12">
+    <div class="container mx-auto px-4 py-12">
         <div class="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-5">
             <!-- Логотип и описание -->
             <div class="lg:col-span-2 space-y-4">
@@ -63,6 +63,7 @@ $hub           = class_exists(Listing_Service::class) ? Listing_Service::get_seo
                 <h3 class="mb-4 text-sm font-semibold text-foreground">Популярные разделы</h3>
                 <ul class="space-y-2 text-sm text-muted-foreground">
                     <li><a href="<?php echo esc_url(home_url('/catalog/izhs/')); ?>" class="hover:text-primary transition-colors">Участки ИЖС</a></li>
+                    <li><a href="<?php echo esc_url(home_url('/catalog/commercial/')); ?>" class="hover:text-primary transition-colors">Коммерческие участки</a></li>
                     <li><a href="<?php echo esc_url(Seo_Router::collection_url('u-morya')); ?>" class="hover:text-primary transition-colors">Участки у моря</a></li>
                     <li><a href="<?php echo esc_url(Seo_Router::collection_url('do-1-mln')); ?>" class="hover:text-primary transition-colors">Участки до 1 млн ₽</a></li>
                     <?php foreach (array_slice($hub['districts'], 0, 4) as $d) : ?>

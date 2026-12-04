@@ -306,7 +306,7 @@ class Listing_Service
     }
 
     /**
-     * Применить SEO-шаблон объявления (с уникальным display_title и кадастровым номером).
+     * Применить SEO-шаблон объявления (с уникальным display_title, ценой за сотку и кадастровым номером).
      */
     public static function render_seo_template(int $listing_id, string $template_key, string $fallback = ''): string
     {
@@ -320,34 +320,215 @@ class Listing_Service
         $display_title = self::get_display_title($listing_id);
         $loc           = self::get_primary_location($listing_id);
         $plots         = Plot_Repository::get_by_listing($listing_id, ['active'], false);
-        $cadastrals    = array_values(array_filter(array_map(static fn (array $p) => $p['cadastral_number'], $plots)));
-        $purpose       = !empty($plots[0]['land_use_name']) ? (string) $plots[0]['land_use_name'] : '';
-        $price         = self::format_price_range($listing_id);
-        $area          = self::format_area_range($listing_id);
-        $site_name     = Settings::get('site_name', 'РКК Земля');
+        if (empty($plots)) {
+            $plots = Plot_Repository::get_by_listing($listing_id, ['reserved'], false);
+        }
+        $plots_count = max(1, count($plots));
+        $cadastrals  = array_values(array_filter(array_map(static fn (array $p) => $p['cadastral_number'], $plots)));
+        $purpose     = !empty($plots[0]['land_use_name']) ? (string) $plots[0]['land_use_name'] : '';
+        $price       = self::format_price_range($listing_id);
+        $sotka_lbl   = self::format_price_per_sotka($listing_id);
+        $area        = self::format_area_range($listing_id);
+        $site_name   = Settings::get('site_name', 'РКК Земля');
 
         if ($template_key === 'seo_listing_title_template') {
-            $cad_short = !empty($cadastrals) ? ' (к/н ' . $cadastrals[0] . ')' : '';
             $title_lc  = mb_strtolower(mb_substr($display_title, 0, 1)) . mb_substr($display_title, 1);
-            return sprintf('Купить %s — %s%s | %s', $title_lc, $price, $cad_short, $site_name);
+            $cad_short = !empty($cadastrals) ? ' (к/н ' . $cadastrals[0] . ')' : '';
+            $with_cad  = sprintf('Купить %s — %s%s | %s', $title_lc, $price, $cad_short, $site_name);
+            if ($cad_short !== '' && mb_strlen($with_cad) > 95) {
+                return sprintf('Купить %s — %s | %s', $title_lc, $price, $site_name);
+            }
+            return $with_cad;
         }
 
         $template = Settings::get($template_key, $fallback);
         if ($template === '') {
-            return sprintf('%s. Цена: %s. Точные границы участка на карте, проверка ЕГРН, помощь с ипотекой и маткапиталом.', $display_title, $price);
+            $sotka_part = $sotka_lbl !== '' ? " ({$sotka_lbl})" : '';
+            $cad_part   = !empty($cadastrals) ? ' Кадастровый номер: ' . $cadastrals[0] . '.' : '';
+            return sprintf('%s. Цена: %s%s. Площадь: %s.%s Точные границы ЕГРН на карте.', $display_title, $price, $sotka_part, $area, $cad_part);
         }
 
         $replacements = [
-            '{title}'     => $display_title,
-            '{price}'     => $price,
-            '{area}'      => $area,
-            '{location}'  => $loc ? $loc['full_label'] : 'Калининградская область',
-            '{cadastral}' => !empty($cadastrals) ? implode(', ', array_slice($cadastrals, 0, 2)) : 'уточняйте',
-            '{purpose}'   => $purpose,
+            '{title}'           => $display_title,
+            '{price}'           => $price,
+            '{price_per_sotka}' => $sotka_lbl !== '' ? "({$sotka_lbl})" : '',
+            '{area}'            => $area,
+            '{location}'        => $loc ? $loc['full_label'] : 'Калининградская область',
+            '{cadastral}'       => !empty($cadastrals) ? implode(', ', array_slice($cadastrals, 0, 2)) : 'уточняйте',
+            '{purpose}'         => $purpose,
+            '{Участок/Участки}' => $plots_count > 1 ? 'Участки' : 'Участок',
+            '{участок/участки}' => $plots_count > 1 ? 'участки' : 'участок',
         ];
 
         $result = strtr($template, $replacements);
+        $result = (string) preg_replace('/\s+([.,:;!?])/', '$1', $result);
+        $result = (string) preg_replace('/,\s*,+/', ',', $result);
         return trim((string) preg_replace('/\s+/', ' ', $result));
+    }
+
+    /** @var array<string, array> */
+    private static array $landing_stats_cache = [];
+
+    /**
+     * Живая SEO-статистика для посадочной страницы каталога (1 быстрый SQL-запрос + кэш в памяти запроса).
+     * Возвращает: plots_count, min_price, min_per_sotka, area_min, area_max, area_range, land_uses.
+     */
+    public static function get_landing_stats(array $params = []): array
+    {
+        $cache_key = md5((string) wp_json_encode($params));
+        if (isset(self::$landing_stats_cache[$cache_key])) {
+            return self::$landing_stats_cache[$cache_key];
+        }
+
+        global $wpdb;
+        $plots_table = Database::plots_table();
+        $posts_table = $wpdb->posts;
+
+        $where  = [
+            "p.status = 'active'",
+            'l.post_type = %s',
+            "l.post_status = 'publish'",
+        ];
+        $sql_params = [Post_Types::CPT_LISTING];
+
+        // Локация (с дочерними)
+        $loc_ids = [];
+        if (!empty($params['location_id'])) {
+            $lid       = (int) $params['location_id'];
+            $loc_ids[] = $lid;
+            $kids      = get_term_children($lid, Post_Types::TAX_LOCATION);
+            if (!is_wp_error($kids)) {
+                $loc_ids = array_merge($loc_ids, array_map('intval', $kids));
+            }
+        } elseif (!empty($params['location_ids']) && is_array($params['location_ids'])) {
+            foreach ($params['location_ids'] as $raw_id) {
+                $lid = (int) $raw_id;
+                if ($lid > 0) {
+                    $loc_ids[] = $lid;
+                    $kids      = get_term_children($lid, Post_Types::TAX_LOCATION);
+                    if (!is_wp_error($kids)) {
+                        $loc_ids = array_merge($loc_ids, array_map('intval', $kids));
+                    }
+                }
+            }
+        }
+        $loc_ids = array_values(array_unique($loc_ids));
+
+        $scoped_listing_ids = null;
+        if (!empty($loc_ids)) {
+            $obj_ids            = get_objects_in_term($loc_ids, Post_Types::TAX_LOCATION);
+            $scoped_listing_ids = is_wp_error($obj_ids) ? [] : array_map('intval', $obj_ids);
+        }
+
+        if (!empty($params['near_sea'])) {
+            $sea_ids = $wpdb->get_col(
+                $wpdb->prepare(
+                    "SELECT pm.post_id
+                     FROM {$wpdb->postmeta} pm
+                     INNER JOIN {$posts_table} lp ON lp.ID = pm.post_id
+                     WHERE pm.meta_key = '_rkk_near_sea' AND pm.meta_value = '1'
+                       AND lp.post_type = %s AND lp.post_status = 'publish'",
+                    Post_Types::CPT_LISTING
+                )
+            );
+            $sea_ids            = array_map('intval', $sea_ids ?: []);
+            $scoped_listing_ids = $scoped_listing_ids === null
+                ? $sea_ids
+                : array_values(array_intersect($scoped_listing_ids, $sea_ids));
+        }
+
+        if ($scoped_listing_ids !== null) {
+            if ($scoped_listing_ids === []) {
+                $empty = [
+                    'plots_count'   => 0,
+                    'min_price'     => null,
+                    'min_per_sotka' => null,
+                    'area_min'      => null,
+                    'area_max'      => null,
+                    'area_range'    => '',
+                    'land_uses'     => [],
+                ];
+                self::$landing_stats_cache[$cache_key] = $empty;
+                return $empty;
+            }
+            $in_ph      = implode(',', array_fill(0, count($scoped_listing_ids), '%d'));
+            $where[]    = "l.ID IN ({$in_ph})";
+            $sql_params = array_merge($sql_params, $scoped_listing_ids);
+        }
+
+        if (!empty($params['land_use_id'])) {
+            $where[]      = 'p.land_use_term_id = %d';
+            $sql_params[] = (int) $params['land_use_id'];
+        }
+        if (isset($params['price_min']) && $params['price_min'] !== '' && $params['price_min'] !== null) {
+            $where[]      = 'p.price_public >= %d';
+            $sql_params[] = (int) $params['price_min'];
+        }
+        if (isset($params['price_max']) && $params['price_max'] !== '' && $params['price_max'] !== null) {
+            $where[]      = 'p.price_public <= %d';
+            $sql_params[] = (int) $params['price_max'];
+        }
+        if (isset($params['area_min']) && $params['area_min'] !== '' && $params['area_min'] !== null) {
+            $where[]      = 'p.area >= %f';
+            $sql_params[] = (float) $params['area_min'];
+        }
+        if (isset($params['area_max']) && $params['area_max'] !== '' && $params['area_max'] !== null) {
+            $where[]      = 'p.area <= %f';
+            $sql_params[] = (float) $params['area_max'];
+        }
+
+        $where_sql = implode(' AND ', $where);
+        $row       = $wpdb->get_row(
+            $wpdb->prepare(
+                "SELECT COUNT(p.id) AS plots_count,
+                        MIN(CASE WHEN p.price_public >= %d THEN p.price_public ELSE NULL END) AS min_price,
+                        MIN(CASE WHEN p.price_public >= %d AND p.area > 0 THEN ROUND(p.price_public / (p.area / 100.0)) ELSE NULL END) AS min_per_sotka,
+                        MIN(CASE WHEN p.area > 0 THEN p.area ELSE NULL END) AS area_min,
+                        MAX(CASE WHEN p.area > 0 THEN p.area ELSE NULL END) AS area_max,
+                        GROUP_CONCAT(DISTINCT p.land_use_term_id) AS use_ids
+                 FROM {$plots_table} p
+                 INNER JOIN {$posts_table} l ON l.ID = p.listing_id
+                 WHERE {$where_sql}",
+                array_merge([self::MIN_SANE_PRICE, self::MIN_SANE_PRICE], $sql_params)
+            ),
+            ARRAY_A
+        );
+
+        $area_min   = !empty($row['area_min']) ? (float) $row['area_min'] : null;
+        $area_max   = !empty($row['area_max']) ? (float) $row['area_max'] : null;
+        $area_range = '';
+        if ($area_min !== null) {
+            $s1 = rtrim(rtrim(number_format($area_min / 100.0, 1, ',', ' '), '0'), ',');
+            if ($area_max !== null && $area_max > $area_min + 10.0) {
+                $s2         = rtrim(rtrim(number_format($area_max / 100.0, 1, ',', ' '), '0'), ',');
+                $area_range = "от {$s1} до {$s2} сот.";
+            } else {
+                $area_range = "{$s1} сот.";
+            }
+        }
+
+        $use_names = [];
+        if (!empty($row['use_ids'])) {
+            foreach (explode(',', (string) $row['use_ids']) as $uid) {
+                $t = get_term((int) $uid, Post_Types::TAX_LAND_USE);
+                if ($t instanceof \WP_Term) {
+                    $use_names[] = $t->name;
+                }
+            }
+        }
+
+        $res = [
+            'plots_count'   => (int) ($row['plots_count'] ?? 0),
+            'min_price'     => !empty($row['min_price']) ? (int) $row['min_price'] : null,
+            'min_per_sotka' => (!empty($row['min_per_sotka']) && (int) $row['min_per_sotka'] >= 1000) ? (int) $row['min_per_sotka'] : null,
+            'area_min'      => $area_min,
+            'area_max'      => $area_max,
+            'area_range'    => $area_range,
+            'land_uses'     => $use_names,
+        ];
+
+        self::$landing_stats_cache[$cache_key] = $res;
+        return $res;
     }
 
     /**
@@ -410,7 +591,7 @@ class Listing_Service
      */
     public static function get_seo_hub_stats(bool $force_refresh = false): array
     {
-        $cache_key = 'rkk_seo_hub_stats_v1';
+        $cache_key = 'rkk_seo_hub_stats_v2';
         if (!$force_refresh) {
             $cached = get_transient($cache_key);
             if (is_array($cached)) {
@@ -435,8 +616,9 @@ class Listing_Service
             ARRAY_A
         );
 
-        // Быстрый подсчёт активных участков для каждого термина rkk_location за 1 SQL-запрос
+        // Быстрый подсчёт активных участков и минимальной цены для каждого термина rkk_location
         $direct_plot_counts = self::get_active_plot_counts_by_location();
+        $direct_min_prices  = self::get_active_plot_min_prices_by_location();
 
         // Все локации с подсчётом именно активных участков
         $all_locs = get_terms([
@@ -454,12 +636,18 @@ class Listing_Service
                 }
 
                 if ($type === 'district' || $type === 'city') {
-                    // Суммируем участки самого термина + всех его дочерних посёлков
+                    // Суммируем участки самого термина + всех его дочерних посёлков и находим минимальную цену
                     $cnt      = $direct_plot_counts[(int) $term->term_id] ?? 0;
+                    $min_p    = $direct_min_prices[(int) $term->term_id] ?? null;
                     $children = get_term_children((int) $term->term_id, Post_Types::TAX_LOCATION);
                     if (!is_wp_error($children)) {
                         foreach ($children as $child_id) {
-                            $cnt += $direct_plot_counts[(int) $child_id] ?? 0;
+                            $cid  = (int) $child_id;
+                            $cnt += $direct_plot_counts[$cid] ?? 0;
+                            $cp   = $direct_min_prices[$cid] ?? null;
+                            if ($cp !== null && ($min_p === null || $cp < $min_p)) {
+                                $min_p = $cp;
+                            }
                         }
                     }
                     if ($cnt > 0) {
@@ -468,6 +656,7 @@ class Listing_Service
                             'name'          => $term->name,
                             'slug'          => $term->slug,
                             'count'         => $cnt,
+                            'min_price'     => $min_p,
                             'url'           => Seo_Router::location_url($term),
                             'name_locative' => (string) get_term_meta($term->term_id, 'name_locative', true) ?: ('в ' . $term->name),
                         ];
@@ -530,9 +719,10 @@ class Listing_Service
         $stats = [
             'total_listings'  => $total_listings,
             'active_plots'    => Plot_Repository::count_matching_plots([]),
+            'near_sea_plots'  => Plot_Repository::count_matching_plots(['near_sea' => true]),
             'min_price'       => !empty($plot_totals['min_price']) ? (int) $plot_totals['min_price'] : null,
             'total_locations' => is_array($all_locs) ? count($all_locs) : 0,
-            'districts'       => array_slice($districts, 0, 8),
+            'districts'       => $districts,
             'top_settlements' => array_slice($top_settlements, 0, 16),
             'land_uses'       => $land_uses,
         ];
@@ -572,6 +762,45 @@ class Listing_Service
         $map = [];
         foreach ($rows as $row) {
             $map[(int) $row['term_id']] = (int) $row['cnt'];
+        }
+        return $map;
+    }
+
+    /**
+     * Минимальная адекватная цена активного участка по каждому term_id таксономии rkk_location.
+     *
+     * @return array<int, int>
+     */
+    public static function get_active_plot_min_prices_by_location(): array
+    {
+        global $wpdb;
+        $plots_table = Database::plots_table();
+
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT tt.term_id, MIN(p.price_public) AS min_price
+                 FROM {$plots_table} p
+                 INNER JOIN {$wpdb->posts} l ON l.ID = p.listing_id
+                 INNER JOIN {$wpdb->term_relationships} tr ON tr.object_id = l.ID
+                 INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+                 WHERE p.status = 'active'
+                   AND p.price_public >= %d
+                   AND l.post_type = %s
+                   AND l.post_status = 'publish'
+                   AND tt.taxonomy = %s
+                 GROUP BY tt.term_id",
+                self::MIN_SANE_PRICE,
+                Post_Types::CPT_LISTING,
+                Post_Types::TAX_LOCATION
+            ),
+            ARRAY_A
+        ) ?: [];
+
+        $map = [];
+        foreach ($rows as $row) {
+            if (!empty($row['min_price'])) {
+                $map[(int) $row['term_id']] = (int) $row['min_price'];
+            }
         }
         return $map;
     }
@@ -648,13 +877,21 @@ class Listing_Service
             $query_args['tax_query'] = $tax_query;
         }
 
+        $meta_query = [];
         if (!empty($params['featured'])) {
-            $query_args['meta_query'] = [
-                [
-                    'key'   => '_rkk_is_featured',
-                    'value' => '1',
-                ],
+            $meta_query[] = [
+                'key'   => '_rkk_is_featured',
+                'value' => '1',
             ];
+        }
+        if (!empty($params['near_sea']) && $params['near_sea'] !== '0' && $params['near_sea'] !== 'false') {
+            $meta_query[] = [
+                'key'   => '_rkk_near_sea',
+                'value' => '1',
+            ];
+        }
+        if ($meta_query !== []) {
+            $query_args['meta_query'] = $meta_query;
         }
 
         if ($sort === 'price_asc') {
@@ -699,7 +936,7 @@ class Listing_Service
             'slug'                  => (string) get_post_field('post_name', $listing_id),
             'url'                   => (string) get_permalink($listing_id),
             'title'                 => self::get_display_title($listing_id),
-            'image'                 => self::get_main_image_url($listing_id, 'large'),
+            'image'                 => self::get_main_image_url($listing_id, 'medium_large'),
             'price_min'             => get_post_meta($listing_id, '_rkk_price_min', true) !== '' ? (int) get_post_meta($listing_id, '_rkk_price_min', true) : null,
             'price_max'             => get_post_meta($listing_id, '_rkk_price_max', true) !== '' ? (int) get_post_meta($listing_id, '_rkk_price_max', true) : null,
             'price_label'           => self::format_price_range($listing_id),
@@ -707,6 +944,7 @@ class Listing_Service
             'area_label'            => self::format_area_range($listing_id),
             'plots_count'           => (int) get_post_meta($listing_id, '_rkk_plots_count', true),
             'is_featured'           => get_post_meta($listing_id, '_rkk_is_featured', true) === '1',
+            'near_sea'              => get_post_meta($listing_id, '_rkk_near_sea', true) === '1',
             'land_use'              => $use,
             'location'              => $loc,
         ];

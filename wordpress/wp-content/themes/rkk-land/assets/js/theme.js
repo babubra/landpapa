@@ -3,6 +3,30 @@
 
   const cfg = window.RkkSite || {};
 
+  // Хелпер отправки целей в Яндекс.Метрику (работает автоматически при указании ID счётчика в настройках)
+  function reachGoal(goalName) {
+    if (cfg.metrikaId && typeof window.ym === "function") {
+      try {
+        window.ym(cfg.metrikaId, "reachGoal", goalName);
+      } catch {
+        // не мешаем действиям пользователя
+      }
+    }
+  }
+
+  document.addEventListener("click", (e) => {
+    const link = e.target.closest("a");
+    if (!link) return;
+    const href = link.getAttribute("href") || "";
+    if (href.startsWith("tel:")) {
+      reachGoal("rkk_phone_click");
+    } else if (href.includes("t.me/")) {
+      reachGoal("rkk_telegram_click");
+    } else if (href.includes("/map/")) {
+      reachGoal("rkk_open_map");
+    }
+  });
+
   // 1. Переключатель темы (светлая / тёмная)
   const themeBtn = document.getElementById("rkk-theme-toggle");
   if (themeBtn) {
@@ -30,6 +54,7 @@
     if (!cbModal) return;
     cbModal.classList.remove("hidden");
     cbModal.classList.add("flex");
+    reachGoal("rkk_open_callback");
   };
   const closeModal = () => {
     if (!cbModal) return;
@@ -67,6 +92,7 @@
         cbMsg.textContent = data.message || (res.ok ? "Заявка отправлена!" : "Ошибка отправки");
         cbMsg.className = "rounded-lg p-3 text-sm " + (res.ok ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800");
         if (res.ok) {
+          reachGoal("rkk_lead_submit");
           cbForm.reset();
         }
       } catch {
@@ -234,6 +260,7 @@
       if (fd.get("locations")) qs.set("locations", fd.get("locations"));
       if (fd.get("location_id")) qs.set("location_id", fd.get("location_id"));
       if (fd.get("land_use_id")) qs.set("land_use_id", fd.get("land_use_id"));
+      if (fd.get("near_sea")) qs.set("near_sea", "1");
       if (fd.get("price_min")) qs.set("price_min", fd.get("price_min"));
       if (fd.get("price_max")) qs.set("price_max", fd.get("price_max"));
       if (fd.get("sotki_min")) qs.set("area_min", String(Number(fd.get("sotki_min")) * 100));
@@ -245,7 +272,7 @@
     function buildUrlFilterParams() {
       const fd = filterForm ? new FormData(filterForm) : new FormData();
       const qs = new URLSearchParams();
-      ["locations", "land_use_id", "price_min", "price_max", "sotki_min", "sotki_max"].forEach((key) => {
+      ["locations", "land_use_id", "near_sea", "price_min", "price_max", "sotki_min", "sotki_max"].forEach((key) => {
         const val = String(fd.get(key) || "").trim();
         if (val !== "") qs.set(key, val);
       });
@@ -584,7 +611,7 @@
       if (!catalogFormDirty) return;
       const fd = new FormData(catalogForm);
       const qs = new URLSearchParams();
-      ["locations", "land_use_id", "price_min", "price_max", "sotki_min", "sotki_max"].forEach((key) => {
+      ["locations", "land_use_id", "near_sea", "price_min", "price_max", "sotki_min", "sotki_max"].forEach((key) => {
         const val = String(fd.get(key) || "").trim();
         if (val !== "") qs.set(key, val);
       });

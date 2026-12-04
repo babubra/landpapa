@@ -44,6 +44,8 @@ class Listing_Metabox
         wp_nonce_field('rkk_listing_meta', 'rkk_listing_meta_nonce');
 
         $is_featured = get_post_meta($post->ID, '_rkk_is_featured', true) === '1';
+        $is_near_sea = get_post_meta($post->ID, '_rkk_near_sea', true) === '1';
+        $sea_dist_km = Plot_Repository::get_listing_distance_to_sea_km($post->ID);
         $realtor_id  = (int) get_post_meta($post->ID, '_rkk_realtor_id', true);
         $realtors    = get_posts(['post_type' => Post_Types::CPT_REALTOR, 'post_status' => 'publish', 'numberposts' => 100]);
         $loc         = Listing_Service::get_primary_location($post->ID);
@@ -56,6 +58,20 @@ class Listing_Metabox
                         <input type="checkbox" name="rkk_is_featured" value="1" <?php checked($is_featured); ?>>
                         Показывать в блоке «Популярные участки» на главной
                     </label>
+                </td>
+            </tr>
+            <tr>
+                <th>У моря (≤ <?php echo esc_html((string) Plot_Repository::NEAR_SEA_MAX_KM); ?> км)</th>
+                <td>
+                    <label>
+                        <input type="checkbox" name="rkk_near_sea" value="1" <?php checked($is_near_sea); ?>>
+                        Показывать в подборке «Участки у моря» (<code>/catalog/u-morya/</code>)
+                    </label>
+                    <?php if ($sea_dist_km !== null) : ?>
+                        <p class="description">
+                            Фактическое расстояние до Балтийского моря по координатам: <strong><?php echo esc_html(number_format($sea_dist_km, 1, ',', ' ')); ?> км</strong>.
+                        </p>
+                    <?php endif; ?>
                 </td>
             </tr>
             <tr>
@@ -184,6 +200,8 @@ class Listing_Metabox
         }
 
         update_post_meta($post_id, '_rkk_is_featured', !empty($_POST['rkk_is_featured']) ? '1' : '0');
+        update_post_meta($post_id, '_rkk_near_sea', !empty($_POST['rkk_near_sea']) ? '1' : '0');
+        update_post_meta($post_id, '_rkk_near_sea_manual', '1');
 
         $realtor_id = isset($_POST['rkk_realtor_id']) ? (int) $_POST['rkk_realtor_id'] : 0;
         if ($realtor_id > 0) {

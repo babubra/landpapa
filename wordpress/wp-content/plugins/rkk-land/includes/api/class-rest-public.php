@@ -211,6 +211,7 @@ class Rest_Public
             'location_id' => $request->get_param('location_id'),
             'locations'   => $request->get_param('locations'),
             'land_use_id' => $request->get_param('land_use_id') ?? $request->get_param('land_use'),
+            'near_sea'    => $request->get_param('near_sea'),
             'price_min'   => $request->get_param('price_min'),
             'price_max'   => $request->get_param('price_max'),
             'area_min'    => $request->get_param('area_min'),

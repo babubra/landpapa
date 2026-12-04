@@ -30,9 +30,11 @@ class Post_Types
         add_action('created_' . self::TAX_LOCATION, [self::class, 'location_save_fields']);
         add_action('edited_' . self::TAX_LOCATION, [self::class, 'location_save_fields']);
 
-        // Колонки в списке объявлений и заявок
+        // Колонки и фильтр «У моря» в списке объявлений и заявок
         add_filter('manage_' . self::CPT_LISTING . '_posts_columns', [self::class, 'listing_columns']);
         add_action('manage_' . self::CPT_LISTING . '_posts_custom_column', [self::class, 'listing_column_content'], 10, 2);
+        add_action('restrict_manage_posts', [self::class, 'listing_admin_filters']);
+        add_action('pre_get_posts', [self::class, 'listing_admin_filter_query']);
 
         add_filter('manage_' . self::CPT_LEAD . '_posts_columns', [self::class, 'lead_columns']);
         add_action('manage_' . self::CPT_LEAD . '_posts_custom_column', [self::class, 'lead_column_content'], 10, 2);
@@ -278,6 +280,7 @@ class Post_Types
                 $new['rkk_plots']    = 'Участки';
                 $new['rkk_price']    = 'Цена';
                 $new['rkk_area']     = 'Площадь';
+                $new['rkk_near_sea'] = 'У моря';
                 $new['rkk_featured'] = 'Спец.';
             }
         }
@@ -297,9 +300,53 @@ class Post_Types
             case 'rkk_area':
                 echo esc_html(Listing_Service::format_area_range($post_id));
                 break;
+            case 'rkk_near_sea':
+                echo get_post_meta($post_id, '_rkk_near_sea', true) === '1' ? '🌊 Да' : '—';
+                break;
             case 'rkk_featured':
                 echo get_post_meta($post_id, '_rkk_is_featured', true) ? '⭐' : '—';
                 break;
+        }
+    }
+
+    /**
+     * Выпадающий фильтр «У моря» в админском списке объявлений.
+     */
+    public static function listing_admin_filters(string $post_type): void
+    {
+        if ($post_type !== self::CPT_LISTING) {
+            return;
+        }
+        $cur = isset($_GET['rkk_near_sea']) ? sanitize_text_field(wp_unslash($_GET['rkk_near_sea'])) : '';
+        ?>
+        <select name="rkk_near_sea">
+            <option value="">У моря: все</option>
+            <option value="1" <?php selected($cur, '1'); ?>>🌊 Только у моря (≤ 6 км)</option>
+            <option value="0" <?php selected($cur, '0'); ?>>Не у моря</option>
+        </select>
+        <?php
+    }
+
+    /**
+     * Применение фильтра «У моря» в админском списке объявлений.
+     */
+    public static function listing_admin_filter_query(\WP_Query $query): void
+    {
+        if (!is_admin() || !$query->is_main_query() || $query->get('post_type') !== self::CPT_LISTING) {
+            return;
+        }
+        $val = isset($_GET['rkk_near_sea']) ? sanitize_text_field(wp_unslash($_GET['rkk_near_sea'])) : '';
+        if ($val === '1') {
+            $query->set('meta_query', [[
+                'key'   => '_rkk_near_sea',
+                'value' => '1',
+            ]]);
+        } elseif ($val === '0') {
+            $query->set('meta_query', [
+                'relation' => 'OR',
+                ['key' => '_rkk_near_sea', 'compare' => 'NOT EXISTS'],
+                ['key' => '_rkk_near_sea', 'value' => '1', 'compare' => '!='],
+            ]);
         }
     }
 

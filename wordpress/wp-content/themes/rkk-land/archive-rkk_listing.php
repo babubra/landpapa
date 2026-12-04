@@ -28,17 +28,19 @@ if (!empty($_GET['locations'])) {
 }
 
 $land_use_id = isset($_GET['land_use_id']) && $_GET['land_use_id'] !== '' ? (int) $_GET['land_use_id'] : $tax_use_id;
+$near_sea    = (!empty($_GET['near_sea']) && $_GET['near_sea'] !== '0') || !empty($seo_col['near_sea']);
 $price_min   = isset($_GET['price_min']) && $_GET['price_min'] !== '' ? (int) $_GET['price_min'] : ($seo_col['price_min'] ?? '');
 $price_max   = isset($_GET['price_max']) && $_GET['price_max'] !== '' ? (int) $_GET['price_max'] : ($seo_col['price_max'] ?? '');
 $sotki_min   = isset($_GET['sotki_min']) && $_GET['sotki_min'] !== '' ? (float) $_GET['sotki_min'] : (isset($seo_col['area_min']) ? $seo_col['area_min'] / 100.0 : '');
 $sotki_max   = isset($_GET['sotki_max']) && $_GET['sotki_max'] !== '' ? (float) $_GET['sotki_max'] : (isset($seo_col['area_max']) ? $seo_col['area_max'] / 100.0 : '');
 $sort        = isset($_GET['sort']) ? sanitize_text_field(wp_unslash($_GET['sort'])) : 'newest';
-$page_num    = max(1, (int) ($_GET['p'] ?? get_query_var('paged') ?: 1));
+$page_num    = max(1, isset($_GET['pg']) ? (int) $_GET['pg'] : (int) (get_query_var('paged') ?: 1));
 
 $query_params = [
     'location_id'  => count($selected_locations) === 1 ? $selected_locations[0] : null,
     'location_ids' => count($selected_locations) > 1 ? $selected_locations : null,
     'land_use_id'  => $land_use_id ?: null,
+    'near_sea'     => $near_sea ? true : null,
     'price_min'    => $price_min,
     'price_max'    => $price_max,
     'area_min'     => $sotki_min !== '' ? $sotki_min * 100.0 : '',
@@ -54,41 +56,123 @@ if (empty($selected_locations) && !empty($seo_col['location_ids'])) {
 $catalog           = Listing_Service::query_catalog($query_params);
 $total_plots_match = Plot_Repository::count_matching_plots($query_params);
 
-// Заголовок H1 и SEO-интро
+// Заголовок H1 и SEO-интро (с динамической сводкой для посадочных без ручного описания)
 $h1        = Settings::get('seo_catalog_h1', 'Каталог земельных участков Калининградской области');
 $seo_intro = '';
 if ($seo_col !== null) {
-    $h1        = (string) $seo_col['h1'];
-    $seo_intro = '<p>' . esc_html((string) $seo_col['intro']) . '</p>';
+    $h1 = (string) $seo_col['h1'];
+    $st = Listing_Service::get_landing_stats([
+        'near_sea'  => !empty($seo_col['near_sea']),
+        'price_min' => $seo_col['price_min'] ?? '',
+        'price_max' => $seo_col['price_max'] ?? '',
+        'area_min'  => $seo_col['area_min'] ?? '',
+        'area_max'  => $seo_col['area_max'] ?? '',
+    ]);
+    $intro_extra = '';
+    if ($st['plots_count'] > 0 && !empty($st['min_price'])) {
+        $intro_extra = sprintf(
+            ' В подборке %s %s от %s%s.',
+            number_format($st['plots_count'], 0, ',', ' '),
+            function_exists('rkk_plural_plots') ? rkk_plural_plots($st['plots_count']) : 'участков',
+            Listing_Service::format_price((int) $st['min_price']),
+            $st['area_range'] !== '' ? (' (площадь ' . $st['area_range'] . ')') : ''
+        );
+    }
+    $seo_intro = '<p>' . esc_html((string) $seo_col['intro'] . $intro_extra) . '</p>';
 } elseif ($seo_loc instanceof WP_Term && $seo_use instanceof WP_Term) {
     $locative  = (string) get_term_meta($seo_loc->term_id, 'name_locative', true) ?: ('в ' . $seo_loc->name);
-    $h1        = sprintf('Земельные участки %s %s', $seo_use->name, $locative);
-    $seo_intro = term_description($seo_loc->term_id, Post_Types::TAX_LOCATION);
+    $h1        = (function_exists('rkk_land_use_seo_phrase') ? rkk_land_use_seo_phrase($seo_use, true) : ('Земельные участки ' . $seo_use->name)) . ' ' . $locative;
+    $st        = Listing_Service::get_landing_stats(['location_id' => (int) $seo_loc->term_id, 'land_use_id' => (int) $seo_use->term_id]);
+    if ($st['plots_count'] > 0) {
+        $pr_part   = !empty($st['min_price']) ? (' по цене от ' . Listing_Service::format_price((int) $st['min_price'])) : '';
+        $ar_part   = $st['area_range'] !== '' ? (', площадью ' . $st['area_range']) : '';
+        $seo_intro = '<p>' . esc_html(sprintf(
+            'В каталоге %s %s категории %s %s%s%s. Каждый лот сопровождается кадастровым номером и точными границами на карте ЕГРН/НСПД.',
+            number_format($st['plots_count'], 0, ',', ' '),
+            function_exists('rkk_plural_plots') ? rkk_plural_plots($st['plots_count']) : 'участков',
+            $seo_use->name,
+            $locative,
+            $pr_part,
+            $ar_part
+        )) . '</p>';
+    }
 } elseif ($seo_loc instanceof WP_Term) {
     $locative  = (string) get_term_meta($seo_loc->term_id, 'name_locative', true) ?: ('в ' . $seo_loc->name);
-    $h1        = strtr(Settings::get('seo_geo_h1_template', 'Участки {location}'), [
+    $h1        = strtr(Settings::get('seo_geo_h1_template', 'Земельные участки {location}'), [
         '{location}'      => $locative,
         '{location_name}' => $seo_loc->name,
     ]);
-    $seo_intro = term_description($seo_loc->term_id, Post_Types::TAX_LOCATION);
+    $seo_intro = trim((string) term_description($seo_loc->term_id, Post_Types::TAX_LOCATION));
+    if ($seo_intro === '') {
+        $st       = Listing_Service::get_landing_stats(['location_id' => (int) $seo_loc->term_id]);
+        $loc_type = (string) get_term_meta($seo_loc->term_id, 'location_type', true);
+        if ($st['plots_count'] > 0) {
+            $pr_part    = !empty($st['min_price']) ? (' по цене от ' . Listing_Service::format_price((int) $st['min_price'])) : '';
+            $sotka_part = !empty($st['min_per_sotka']) ? (' (от ' . number_format((int) $st['min_per_sotka'], 0, ',', ' ') . ' ₽/сот.)') : '';
+            $ar_part    = $st['area_range'] !== '' ? (' Площадь участков — ' . $st['area_range'] . '.') : '';
+            $uses_part  = !empty($st['land_uses']) ? (' Доступные назначения: ' . implode(', ', $st['land_uses']) . '.') : '';
+            if ($loc_type === 'settlement' && $seo_loc->parent > 0) {
+                $p_term    = get_term($seo_loc->parent, Post_Types::TAX_LOCATION);
+                $p_label   = ($p_term instanceof WP_Term && get_term_meta($p_term->term_id, 'location_type', true) !== 'region') ? (' (' . $p_term->name . ')') : '';
+                $seo_intro = '<p>' . esc_html(sprintf(
+                    'Актуальная база из %s %s %s%s%s%s.%s Вы можете сравнить стоимость сотки, посмотреть точное расположение границ на карте и оставить заявку на показ или проверку документов.',
+                    number_format($st['plots_count'], 0, ',', ' '),
+                    function_exists('rkk_plural_plots') ? rkk_plural_plots($st['plots_count']) : 'участков',
+                    $locative,
+                    $p_label,
+                    $pr_part,
+                    $sotka_part,
+                    $ar_part
+                )) . '</p>';
+            } else {
+                $seo_intro = '<p>' . esc_html(sprintf(
+                    'В разделе представлено %s %s %s%s%s.%s%s Все объекты размещены на интерактивной карте с точными границами по данным ЕГРН/НСПД.',
+                    number_format($st['plots_count'], 0, ',', ' '),
+                    function_exists('rkk_plural_plots') ? rkk_plural_plots($st['plots_count']) : 'участков',
+                    $locative,
+                    $pr_part,
+                    $sotka_part,
+                    $ar_part,
+                    $uses_part
+                )) . '</p>';
+            }
+        }
+    }
 } elseif ($seo_use instanceof WP_Term) {
-    $h1        = 'Земельные участки ' . $seo_use->name . ' в Калининградской области';
-    $seo_intro = term_description($seo_use->term_id, Post_Types::TAX_LAND_USE);
+    $h1        = (function_exists('rkk_land_use_seo_phrase') ? rkk_land_use_seo_phrase($seo_use, true) : ('Земельные участки ' . $seo_use->name)) . ' в Калининградской области';
+    $seo_intro = trim((string) term_description($seo_use->term_id, Post_Types::TAX_LAND_USE));
+    if ($seo_intro === '') {
+        $st = Listing_Service::get_landing_stats(['land_use_id' => (int) $seo_use->term_id]);
+        if ($st['plots_count'] > 0) {
+            $pr_part   = !empty($st['min_price']) ? (' по цене от ' . Listing_Service::format_price((int) $st['min_price'])) : '';
+            $ar_part   = $st['area_range'] !== '' ? (' Площадь — ' . $st['area_range'] . '.') : '';
+            $seo_intro = '<p>' . esc_html(sprintf(
+                'В каталоге %s %s категории %s в Калининграде и области%s.%s Точные границы ЕГРН/НСПД на карте и проверенные документы.',
+                number_format($st['plots_count'], 0, ',', ' '),
+                function_exists('rkk_plural_plots') ? rkk_plural_plots($st['plots_count']) : 'участков',
+                $seo_use->name,
+                $pr_part,
+                $ar_part
+            )) . '</p>';
+        }
+    }
 }
 
 $locations = rkk_get_location_options();
 $land_uses = rkk_get_active_land_uses();
 
-// Дочерние посёлки текущего района с количеством активных участков
-$child_locations = [];
+// Перелинковка: дочерние посёлки (на странице района) ИЛИ соседние посёлки того же района (на странице посёлка)
+$child_locations    = [];
+$sibling_locations  = [];
+$parent_district    = null;
 if ($seo_loc instanceof WP_Term) {
-    $kids = get_terms([
+    $loc_plot_counts = Listing_Service::get_active_plot_counts_by_location();
+    $kids            = get_terms([
         'taxonomy'   => Post_Types::TAX_LOCATION,
         'parent'     => $seo_loc->term_id,
         'hide_empty' => true,
     ]);
     if (!is_wp_error($kids) && !empty($kids)) {
-        $loc_plot_counts = Listing_Service::get_active_plot_counts_by_location();
         foreach ($kids as $kid) {
             $cnt = $loc_plot_counts[(int) $kid->term_id] ?? 0;
             if ($cnt > 0) {
@@ -100,28 +184,65 @@ if ($seo_loc instanceof WP_Term) {
         }
         usort($child_locations, static fn ($a, $b) => $b['count'] <=> $a['count']);
         $child_locations = array_slice($child_locations, 0, 16);
+    } elseif ($seo_loc->parent > 0 && get_term_meta($seo_loc->term_id, 'location_type', true) === 'settlement') {
+        $p_term = get_term($seo_loc->parent, Post_Types::TAX_LOCATION);
+        if ($p_term instanceof WP_Term && get_term_meta($p_term->term_id, 'location_type', true) !== 'region') {
+            $parent_district = $p_term;
+            $sibs            = get_terms([
+                'taxonomy'   => Post_Types::TAX_LOCATION,
+                'parent'     => $p_term->term_id,
+                'hide_empty' => true,
+            ]);
+            if (!is_wp_error($sibs) && !empty($sibs)) {
+                foreach ($sibs as $sib) {
+                    if ((int) $sib->term_id === (int) $seo_loc->term_id) {
+                        continue;
+                    }
+                    $cnt = $loc_plot_counts[(int) $sib->term_id] ?? 0;
+                    if ($cnt > 0) {
+                        $sibling_locations[] = [
+                            'term'  => $sib,
+                            'count' => $cnt,
+                        ];
+                    }
+                }
+                usort($sibling_locations, static fn ($a, $b) => $b['count'] <=> $a['count']);
+                $sibling_locations = array_slice($sibling_locations, 0, 12);
+            }
+        }
     }
 }
 ?>
 
-<main class="container mx-auto max-w-7xl px-4 py-8">
-    <!-- Хлебные крошки -->
+<?php
+$breadcrumbs = function_exists('rkk_get_catalog_breadcrumbs') ? rkk_get_catalog_breadcrumbs() : [];
+if (function_exists('rkk_render_catalog_collection_jsonld')) {
+    rkk_render_catalog_collection_jsonld($h1, (string) $seo_intro, $catalog['items'] ?? []);
+}
+?>
+
+<main class="container mx-auto px-4 py-8">
+    <!-- Хлебные крошки (100% синхронизированы с JSON-LD BreadcrumbList) -->
     <nav class="mb-3 flex flex-wrap items-center gap-2 text-sm text-muted-foreground" aria-label="Хлебные крошки">
-        <a href="<?php echo esc_url(home_url('/')); ?>" class="hover:text-primary">Главная</a>
-        <span>/</span>
-        <?php if ($seo_col !== null || $seo_loc instanceof WP_Term || $seo_use instanceof WP_Term) : ?>
-            <a href="<?php echo esc_url(rkk_catalog_url()); ?>" class="hover:text-primary">Каталог</a>
-            <span>/</span>
-            <span class="text-foreground"><?php echo esc_html($seo_col['short_label'] ?? ($seo_loc ? $seo_loc->name : $seo_use->name)); ?></span>
-        <?php else : ?>
-            <span class="text-foreground">Каталог участков</span>
-        <?php endif; ?>
+        <?php
+        $last_idx = count($breadcrumbs) - 1;
+        foreach ($breadcrumbs as $idx => $crumb) :
+            if ($idx > 0) : ?>
+                <span>/</span>
+            <?php endif;
+            if ($idx === $last_idx) : ?>
+                <span class="text-foreground"><?php echo esc_html($crumb['name']); ?></span>
+            <?php else : ?>
+                <a href="<?php echo esc_url($crumb['url']); ?>" class="hover:text-primary"><?php echo esc_html($crumb['name']); ?></a>
+            <?php endif;
+        endforeach;
+        ?>
     </nav>
 
     <div class="mb-5">
         <h1 class="text-3xl md:text-4xl font-bold"><?php echo esc_html($h1); ?></h1>
         <?php if ($seo_intro) : ?>
-            <div class="mt-2 text-muted-foreground text-sm md:text-base max-w-4xl"><?php echo wp_kses_post($seo_intro); ?></div>
+            <div class="mt-2 text-muted-foreground text-sm md:text-base max-w-4xl"><?php echo wp_kses_post(str_replace('..', '.', $seo_intro)); ?></div>
         <?php endif; ?>
     </div>
 
@@ -161,11 +282,31 @@ if ($seo_loc instanceof WP_Term) {
                 <?php endforeach; ?>
             </div>
         </div>
+    <?php elseif ($parent_district instanceof WP_Term && !empty($sibling_locations)) : ?>
+        <div class="mb-6 rounded-xl border bg-card p-4">
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <div class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Другие населённые пункты (<?php echo esc_html($parent_district->name); ?>):</div>
+                <a href="<?php echo esc_url(Seo_Router::location_url($parent_district)); ?>" class="text-xs font-semibold text-primary hover:underline">
+                    Все участки: <?php echo esc_html($parent_district->name); ?> →
+                </a>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+                <?php foreach ($sibling_locations as $sib_item) : ?>
+                    <a href="<?php echo esc_url(Seo_Router::location_url($sib_item['term'])); ?>"
+                       class="rounded-lg border bg-background px-2.5 py-1 text-xs font-medium hover:border-primary hover:text-primary">
+                        <?php echo esc_html($sib_item['term']->name); ?> <span class="text-muted-foreground">(<?php echo esc_html((string) $sib_item['count']); ?>)</span>
+                    </a>
+                <?php endforeach; ?>
+            </div>
+        </div>
     <?php endif; ?>
 
     <!-- Панель фильтров -->
     <form id="rkk-catalog-filters" method="get" action="<?php echo esc_url(rkk_catalog_url()); ?>"
           class="mb-8 rounded-2xl border bg-card p-5 shadow-xs grid gap-4 sm:grid-cols-2 lg:grid-cols-6 items-end">
+        <?php if ($near_sea) : ?>
+            <input type="hidden" name="near_sea" value="1">
+        <?php endif; ?>
         <div class="lg:col-span-2">
             <label class="block text-xs font-semibold text-muted-foreground mb-1">Локации (можно несколько)</label>
             <?php get_template_part('template-parts/location', 'picker', ['selected_ids' => $selected_locations, 'placeholder' => 'Вся Калининградская область']); ?>
@@ -214,6 +355,7 @@ if ($seo_loc instanceof WP_Term) {
             $map_query     = array_filter([
                 'locations'   => !empty($map_locations) ? implode(',', array_map('intval', $map_locations)) : '',
                 'land_use_id' => $land_use_id ?: '',
+                'near_sea'    => $near_sea ? '1' : '',
                 'price_min'   => $price_min,
                 'price_max'   => $price_max,
                 'sotki_min'   => $sotki_min,
@@ -228,7 +370,7 @@ if ($seo_loc instanceof WP_Term) {
                 🗺️ На карте
             </a>
             <form method="get" class="flex items-center gap-2">
-                <?php foreach (['locations', 'location_id', 'land_use_id', 'price_min', 'price_max', 'sotki_min', 'sotki_max'] as $k) : ?>
+                <?php foreach (['locations', 'location_id', 'land_use_id', 'near_sea', 'price_min', 'price_max', 'sotki_min', 'sotki_max'] as $k) : ?>
                     <?php if (isset($_GET[$k]) && $_GET[$k] !== '') : ?>
                         <input type="hidden" name="<?php echo esc_attr($k); ?>" value="<?php echo esc_attr(sanitize_text_field(wp_unslash($_GET[$k]))); ?>">
                     <?php endif; ?>
@@ -250,23 +392,36 @@ if ($seo_loc instanceof WP_Term) {
             <?php endforeach; ?>
         </div>
 
-        <!-- Компактная пагинация с окном страниц -->
+        <!-- Компактная пагинация с окном страниц (ЧПУ /page/N/ для чистых разделов и ?pg=N для GET-фильтров) -->
         <?php if ($catalog['pages'] > 1) : ?>
+            <?php
+            $is_filtered = class_exists(Seo_Router::class) && Seo_Router::is_filtered_request();
+            $base_clean  = class_exists(Seo_Router::class) ? Seo_Router::current_canonical_url() : rkk_catalog_url();
+            $make_page_url = static function (int $num) use ($is_filtered, $base_clean): string {
+                if (!$is_filtered && $base_clean !== '') {
+                    return $num <= 1 ? $base_clean : trailingslashit($base_clean) . 'page/' . $num . '/';
+                }
+                return $num <= 1
+                    ? remove_query_arg(['pg', 'p'])
+                    : add_query_arg('pg', $num, remove_query_arg(['p']));
+            };
+            ?>
             <nav class="mt-10 flex flex-wrap justify-center gap-2" aria-label="Пагинация">
                 <?php
                 $start = max(1, $page_num - 3);
                 $end   = min($catalog['pages'], $page_num + 3);
                 if ($page_num > 1) : ?>
-                    <a href="<?php echo esc_url(add_query_arg('p', $page_num - 1)); ?>" class="inline-flex h-10 px-3 items-center justify-center rounded-lg border text-sm font-semibold hover:bg-muted">← Назад</a>
+                    <a href="<?php echo esc_url($make_page_url($page_num - 1)); ?>" rel="prev" class="inline-flex h-10 px-3 items-center justify-center rounded-lg border text-sm font-semibold hover:bg-muted">← Назад</a>
                 <?php endif;
                 for ($i = $start; $i <= $end; $i++) : ?>
-                    <a href="<?php echo esc_url(add_query_arg('p', $i)); ?>"
+                    <a href="<?php echo esc_url($make_page_url($i)); ?>"
+                       <?php echo $i === $page_num ? 'aria-current="page"' : ''; ?>
                        class="inline-flex h-10 w-10 items-center justify-center rounded-lg border text-sm font-semibold <?php echo $i === $page_num ? 'bg-primary text-primary-foreground border-primary' : 'hover:bg-muted'; ?>">
                         <?php echo esc_html((string) $i); ?>
                     </a>
                 <?php endfor;
                 if ($page_num < $catalog['pages']) : ?>
-                    <a href="<?php echo esc_url(add_query_arg('p', $page_num + 1)); ?>" class="inline-flex h-10 px-3 items-center justify-center rounded-lg border text-sm font-semibold hover:bg-muted">Вперёд →</a>
+                    <a href="<?php echo esc_url($make_page_url($page_num + 1)); ?>" rel="next" class="inline-flex h-10 px-3 items-center justify-center rounded-lg border text-sm font-semibold hover:bg-muted">Вперёд →</a>
                 <?php endif; ?>
             </nav>
         <?php endif; ?>

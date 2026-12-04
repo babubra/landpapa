@@ -21,6 +21,7 @@ if (!empty($_GET['locations'])) {
 }
 
 $land_use_id = isset($_GET['land_use_id']) && $_GET['land_use_id'] !== '' ? (int) $_GET['land_use_id'] : 0;
+$near_sea    = !empty($_GET['near_sea']) && $_GET['near_sea'] !== '0';
 $price_min   = isset($_GET['price_min']) && $_GET['price_min'] !== '' ? (int) $_GET['price_min'] : '';
 $price_max   = isset($_GET['price_max']) && $_GET['price_max'] !== '' ? (int) $_GET['price_max'] : '';
 $sotki_min   = isset($_GET['sotki_min']) && $_GET['sotki_min'] !== '' ? (float) $_GET['sotki_min'] : '';
@@ -29,6 +30,7 @@ $sotki_max   = isset($_GET['sotki_max']) && $_GET['sotki_max'] !== '' ? (float) 
 $catalog_query = array_filter([
     'locations'   => !empty($selected_locations) ? implode(',', $selected_locations) : '',
     'land_use_id' => $land_use_id ?: '',
+    'near_sea'    => $near_sea ? '1' : '',
     'price_min'   => $price_min,
     'price_max'   => $price_max,
     'sotki_min'   => $sotki_min,
@@ -37,7 +39,7 @@ $catalog_query = array_filter([
 $catalog_back_url = !empty($catalog_query) ? add_query_arg($catalog_query, rkk_catalog_url()) : rkk_catalog_url();
 ?>
 
-<main class="container mx-auto max-w-7xl px-4 py-6">
+<main class="container mx-auto px-4 py-6">
     <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
             <h1 class="text-2xl md:text-3xl font-bold">Карта земельных участков</h1>
@@ -85,6 +87,12 @@ $catalog_back_url = !empty($catalog_query) ? add_query_arg($catalog_query, rkk_c
         <div class="flex gap-2">
             <button type="submit" class="flex-1 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground cursor-pointer">Применить</button>
             <button type="reset" class="rounded-lg border px-3 py-2 text-sm hover:bg-muted cursor-pointer" title="Сбросить">✕</button>
+        </div>
+        <div class="sm:col-span-2 lg:col-span-6 flex items-center pt-1">
+            <label class="inline-flex items-center gap-2 text-sm font-medium cursor-pointer select-none">
+                <input type="checkbox" name="near_sea" value="1" <?php checked($near_sea); ?> class="h-4 w-4 rounded border text-primary">
+                <span>🌊 Только у моря (до 6 км от побережья)</span>
+            </label>
         </div>
     </form>
 

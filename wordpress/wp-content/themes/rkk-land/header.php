@@ -24,6 +24,10 @@ $nav_items = [
 <head>
     <meta charset="<?php bloginfo('charset'); ?>">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <?php $rkk_fonts_dir = get_template_directory_uri() . '/assets/vendor/fonts/'; ?>
+    <link rel="preload" href="<?php echo esc_url($rkk_fonts_dir . 'manrope-cyrillic-400-normal.woff2'); ?>" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="<?php echo esc_url($rkk_fonts_dir . 'manrope-cyrillic-600-normal.woff2'); ?>" as="font" type="font/woff2" crossorigin>
+    <link rel="preload" href="<?php echo esc_url($rkk_fonts_dir . 'montserrat-cyrillic-700-normal.woff2'); ?>" as="font" type="font/woff2" crossorigin>
     <script>
         (function(){
             var t = localStorage.getItem('rkk-theme');
@@ -38,7 +42,7 @@ $nav_items = [
 <?php wp_body_open(); ?>
 
 <header class="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur">
-    <div class="container mx-auto max-w-7xl px-4">
+    <div class="container mx-auto px-4">
         <div class="flex h-16 items-center justify-between gap-4">
             <!-- Логотип -->
             <a href="<?php echo esc_url(home_url('/')); ?>" class="flex items-center space-x-2.5 shrink-0">

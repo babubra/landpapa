@@ -16,6 +16,73 @@ class Plot_Repository
 {
     public const STATUSES = ['active', 'reserved', 'sold'];
 
+    /** Порог расстояния до береговой линии Балтийского моря для признака «У моря» (км). */
+    public const NEAR_SEA_MAX_KM = 6.0;
+
+    /**
+     * Опорные точки береговой линии Балтийского моря Калининградской области [lat, lng]
+     * (от юга Балтийской косы до границы Куршской косы с Литвой).
+     */
+    private const BALTIC_COASTLINE = [
+        [54.455, 19.650], [54.560, 19.775], [54.645, 19.878], [54.700, 19.915],
+        [54.755, 19.930], [54.825, 19.940], [54.872, 19.933], [54.903, 19.936],
+        [54.938, 19.956], [54.959, 19.984], [54.960, 20.025], [54.948, 20.068],
+        [54.946, 20.115], [54.947, 20.155], [54.955, 20.225], [54.953, 20.270],
+        [54.949, 20.345], [54.952, 20.415], [54.962, 20.476], [55.012, 20.614],
+        [55.158, 20.840], [55.230, 20.916],
+    ];
+
+    /**
+     * Расстояние от точки (lat, lng) до ближайшего отрезка береговой линии Балтийского моря (в км).
+     */
+    public static function distance_to_sea_km(float $lat, float $lng): float
+    {
+        $ky   = 111.32;
+        $kx   = 111.32 * cos(deg2rad($lat));
+        $best = 9999.0;
+        $cnt  = count(self::BALTIC_COASTLINE);
+
+        for ($i = 0; $i < $cnt - 1; $i++) {
+            $ax   = self::BALTIC_COASTLINE[$i][1] * $kx;
+            $ay   = self::BALTIC_COASTLINE[$i][0] * $ky;
+            $bx   = self::BALTIC_COASTLINE[$i + 1][1] * $kx;
+            $by   = self::BALTIC_COASTLINE[$i + 1][0] * $ky;
+            $px   = $lng * $kx;
+            $py   = $lat * $ky;
+            $dx   = $bx - $ax;
+            $dy   = $by - $ay;
+            $len2 = $dx * $dx + $dy * $dy;
+            $t    = $len2 > 0.0 ? max(0.0, min(1.0, (($px - $ax) * $dx + ($py - $ay) * $dy) / $len2)) : 0.0;
+            $d    = hypot($px - ($ax + $t * $dx), $py - ($ay + $t * $dy));
+            if ($d < $best) {
+                $best = $d;
+            }
+        }
+
+        return round($best, 2);
+    }
+
+    /**
+     * Минимальное расстояние участков объявления до берега Балтийского моря (км), или null если нет координат.
+     */
+    public static function get_listing_distance_to_sea_km(int $listing_id): ?float
+    {
+        $plots = self::get_by_listing($listing_id, ['active', 'reserved'], false);
+        if (empty($plots)) {
+            $plots = self::get_by_listing($listing_id, null, false);
+        }
+        $min = null;
+        foreach ($plots as $p) {
+            if ($p['latitude'] !== null && $p['longitude'] !== null) {
+                $d = self::distance_to_sea_km((float) $p['latitude'], (float) $p['longitude']);
+                if ($min === null || $d < $min) {
+                    $min = $d;
+                }
+            }
+        }
+        return $min;
+    }
+
     /**
      * Получить участок по ID.
      */
@@ -311,15 +378,15 @@ class Plot_Repository
         ];
         $params = [Post_Types::CPT_LISTING];
 
-        // Фильтр по локации (с учётом всех потомков в иерархии таксономии)
-        $location_listing_ids = self::resolve_listing_ids_by_location($filters);
-        if ($location_listing_ids !== null) {
-            if ($location_listing_ids === []) {
+        // Фильтр по локации и/или признаку «У моря»
+        $scope_listing_ids = self::resolve_listing_ids_by_scope($filters);
+        if ($scope_listing_ids !== null) {
+            if ($scope_listing_ids === []) {
                 return [];
             }
-            $in_ph    = implode(',', array_fill(0, count($location_listing_ids), '%d'));
-            $where[]  = "l.ID IN ({$in_ph})";
-            $params   = array_merge($params, $location_listing_ids);
+            $in_ph   = implode(',', array_fill(0, count($scope_listing_ids), '%d'));
+            $where[] = "l.ID IN ({$in_ph})";
+            $params  = array_merge($params, $scope_listing_ids);
         }
 
         if (!empty($filters['land_use_id'])) {
@@ -412,14 +479,14 @@ class Plot_Repository
         ];
         $params = [$south, $north, $west, $east, Post_Types::CPT_LISTING];
 
-        $location_listing_ids = self::resolve_listing_ids_by_location($filters);
-        if ($location_listing_ids !== null) {
-            if ($location_listing_ids === []) {
+        $scope_listing_ids = self::resolve_listing_ids_by_scope($filters);
+        if ($scope_listing_ids !== null) {
+            if ($scope_listing_ids === []) {
                 return [];
             }
-            $in_ph  = implode(',', array_fill(0, count($location_listing_ids), '%d'));
+            $in_ph   = implode(',', array_fill(0, count($scope_listing_ids), '%d'));
             $where[] = "l.ID IN ({$in_ph})";
-            $params  = array_merge($params, $location_listing_ids);
+            $params  = array_merge($params, $scope_listing_ids);
         }
 
         if (!empty($filters['land_use_id'])) {
@@ -542,19 +609,19 @@ class Plot_Repository
         ];
         $params = [Post_Types::CPT_LISTING];
 
-        // Поддержка location_id, location_ids (массив) и locations
-        $loc_filters = $filters;
-        if (empty($loc_filters['location_id']) && !empty($loc_filters['location_ids']) && is_array($loc_filters['location_ids'])) {
-            $loc_filters['locations'] = $loc_filters['location_ids'];
+        // Поддержка location_id, location_ids (массив), locations и near_sea
+        $scope_filters = $filters;
+        if (empty($scope_filters['location_id']) && !empty($scope_filters['location_ids']) && is_array($scope_filters['location_ids'])) {
+            $scope_filters['locations'] = $scope_filters['location_ids'];
         }
-        $location_listing_ids = self::resolve_listing_ids_by_location($loc_filters);
-        if ($location_listing_ids !== null) {
-            if ($location_listing_ids === []) {
+        $scope_listing_ids = self::resolve_listing_ids_by_scope($scope_filters);
+        if ($scope_listing_ids !== null) {
+            if ($scope_listing_ids === []) {
                 return 0;
             }
-            $in_ph   = implode(',', array_fill(0, count($location_listing_ids), '%d'));
+            $in_ph   = implode(',', array_fill(0, count($scope_listing_ids), '%d'));
             $where[] = "l.ID IN ({$in_ph})";
-            $params  = array_merge($params, $location_listing_ids);
+            $params  = array_merge($params, $scope_listing_ids);
         }
 
         if (!empty($filters['land_use_id'])) {
@@ -690,6 +757,14 @@ class Plot_Repository
         $unique_uses = array_values(array_unique($land_use_id));
         if ($unique_uses !== []) {
             wp_set_object_terms($listing_id, $unique_uses, Post_Types::TAX_LAND_USE, false);
+        }
+
+        // Автоопределение признака «У моря» (<= 6 км), если менеджер не зафиксировал его вручную
+        if (get_post_meta($listing_id, '_rkk_near_sea_manual', true) !== '1') {
+            $dist = self::get_listing_distance_to_sea_km($listing_id);
+            if ($dist !== null) {
+                update_post_meta($listing_id, '_rkk_near_sea', $dist <= self::NEAR_SEA_MAX_KM ? '1' : '0');
+            }
         }
     }
 
@@ -896,6 +971,43 @@ class Plot_Repository
         }
 
         return $clusters;
+    }
+
+    /**
+     * Найти ID объявлений с учётом фильтров локаций и признака «У моря» (_rkk_near_sea = '1').
+     */
+    private static function resolve_listing_ids_by_scope(array $filters): ?array
+    {
+        $loc_ids = self::resolve_listing_ids_by_location($filters);
+
+        $want_near_sea = !empty($filters['near_sea'])
+            && $filters['near_sea'] !== '0'
+            && $filters['near_sea'] !== 'false';
+
+        if (!$want_near_sea) {
+            return $loc_ids;
+        }
+
+        global $wpdb;
+        $sea_ids = $wpdb->get_col(
+            $wpdb->prepare(
+                "SELECT pm.post_id
+                 FROM {$wpdb->postmeta} pm
+                 INNER JOIN {$wpdb->posts} p ON p.ID = pm.post_id
+                 WHERE pm.meta_key = '_rkk_near_sea'
+                   AND pm.meta_value = '1'
+                   AND p.post_type = %s
+                   AND p.post_status = 'publish'",
+                Post_Types::CPT_LISTING
+            )
+        );
+        $sea_ids = array_map('intval', $sea_ids ?: []);
+
+        if ($loc_ids === null) {
+            return $sea_ids;
+        }
+
+        return array_values(array_intersect($loc_ids, $sea_ids));
     }
 
     /**

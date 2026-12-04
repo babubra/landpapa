@@ -15,7 +15,8 @@ $loc_label = $card['location']['full_label'] ?? 'Калининградская 
     <a href="<?php echo esc_url($card['url']); ?>" class="relative block h-48 overflow-hidden bg-muted">
         <img src="<?php echo esc_url($card['image']); ?>"
              alt="<?php echo esc_attr($card['title']); ?>"
-             loading="lazy"
+             width="640" height="420"
+             loading="lazy" decoding="async"
              class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105">
         <?php if (!empty($card['plots_count']) && (int) $card['plots_count'] > 1) : ?>
             <span class="absolute top-3 left-3 rounded-full bg-primary px-3 py-1 text-xs font-semibold text-primary-foreground shadow">
