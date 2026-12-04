@@ -149,6 +149,61 @@
     });
 
     // Массовые действия
+    const bulkListingSearch = document.getElementById("rkk-bulk-listing-search");
+    const bulkListingSelect = document.getElementById("rkk-bulk-listing-select");
+    if (bulkListingSearch && bulkListingSelect) {
+      let blTimer = null;
+      bulkListingSearch.addEventListener("input", () => {
+        clearTimeout(blTimer);
+        const q = bulkListingSearch.value.trim();
+        blTimer = setTimeout(async () => {
+          try {
+            const res = await api("/listings/search?q=" + encodeURIComponent(q));
+            const items = res.items || [];
+            bulkListingSelect.innerHTML =
+              '<option value="">— Привязать к объявлению —</option><option value="0">Отвязать от объявления</option>';
+            items.forEach((l) => {
+              const opt = document.createElement("option");
+              opt.value = String(l.id);
+              opt.textContent = `#${l.id} — ${l.title}`;
+              bulkListingSelect.appendChild(opt);
+            });
+            if (items.length === 1) {
+              bulkListingSelect.value = String(items[0].id);
+            }
+          } catch {
+            // Игнорируем временную ошибку
+          }
+        }, 250);
+      });
+    }
+
+    document.getElementById("rkk-btn-bulk-create-listing")?.addEventListener("click", async () => {
+      if (selectedIds.size === 0) return;
+      const customTitle = prompt(
+        `Создать новое объявление для выбранных участков (${selectedIds.size} шт.).\nОставьте поле пустым для автогенерации SEO-заголовка:`,
+        ""
+      );
+      if (customTitle === null) return;
+      try {
+        const res = await api("/plots/create-listing", {
+          method: "POST",
+          body: JSON.stringify({
+            plot_ids: [...selectedIds],
+            title: customTitle.trim(),
+            status: "draft",
+          }),
+        });
+        if (confirm(`Создано объявление #${res.listing_id} («${res.title}», участков: ${res.plots_cnt}).\nОткрыть его для заполнения описания и публикации?`)) {
+          window.location.href = res.edit_url;
+        } else {
+          loadPlots(currentPage);
+        }
+      } catch (err) {
+        alert("Ошибка создания объявления: " + err.message);
+      }
+    });
+
     document.getElementById("rkk-btn-bulk-assign").addEventListener("click", async () => {
       const val = document.getElementById("rkk-bulk-listing-select").value;
       if (val === "") return alert("Выберите объявление");
@@ -180,6 +235,50 @@
 
     // Модалка участка
     const plotModal = document.getElementById("rkk-plot-modal");
+    const listingSelect = document.getElementById("plot-listing-id");
+    const listingSearch = document.getElementById("plot-listing-search");
+
+    function ensureListingOption(id, title) {
+      if (!id || !listingSelect) return;
+      const val = String(id);
+      let opt = listingSelect.querySelector(`option[value="${val}"]`);
+      if (!opt) {
+        opt = document.createElement("option");
+        opt.value = val;
+        opt.textContent = `#${val} — ${title || "Объявление #" + val}`;
+        listingSelect.insertBefore(opt, listingSelect.options[1] || null);
+      }
+      listingSelect.value = val;
+    }
+
+    if (listingSearch && listingSelect) {
+      let lsTimer = null;
+      listingSearch.addEventListener("input", () => {
+        clearTimeout(lsTimer);
+        const q = listingSearch.value.trim();
+        lsTimer = setTimeout(async () => {
+          try {
+            const currentVal = listingSelect.value;
+            const currentText = listingSelect.selectedOptions[0]?.textContent || "";
+            const res = await api("/listings/search?q=" + encodeURIComponent(q));
+            const items = res.items || [];
+            listingSelect.innerHTML = '<option value="">— Без объявления —</option>';
+            items.forEach((l) => {
+              const opt = document.createElement("option");
+              opt.value = String(l.id);
+              opt.textContent = `#${l.id} — ${l.title}`;
+              listingSelect.appendChild(opt);
+            });
+            if (currentVal) {
+              ensureListingOption(currentVal, currentText.replace(/^#\d+\s*—\s*/, ""));
+            }
+          } catch {
+            // Игнорируем временную ошибку поиска
+          }
+        }, 250);
+      });
+    }
+
     const openPlotModal = (plot = null) => {
       document.getElementById("rkk-plot-modal-title").textContent = plot ? "Редактирование участка #" + plot.id : "Новый участок";
       document.getElementById("plot-id").value = plot ? plot.id : "";
@@ -190,7 +289,12 @@
       document.getElementById("plot-price-private").value = plot?.price_private ?? "";
       document.getElementById("plot-land-use").value = plot?.land_use_term_id ?? "";
       document.getElementById("plot-land-cat").value = plot?.land_category_term_id ?? "";
-      document.getElementById("plot-listing-id").value = plot?.listing_id ?? "";
+      if (listingSearch) listingSearch.value = "";
+      if (plot?.listing_id) {
+        ensureListingOption(plot.listing_id, plot.listing_title);
+      } else {
+        listingSelect.value = "";
+      }
       document.getElementById("plot-address").value = plot?.address || "";
       document.getElementById("plot-comment").value = plot?.comment || "";
       document.getElementById("plot-polygon").value = plot?.polygon_coords ? JSON.stringify(plot.polygon_coords) : "";

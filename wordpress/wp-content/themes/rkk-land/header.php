@@ -15,7 +15,6 @@ $phone_href    = 'tel:' . preg_replace('/[^\d+]/', '', $site_phone);
 $nav_items = [
     ['name' => 'Каталог',  'href' => function_exists('rkk_catalog_url') ? rkk_catalog_url() : home_url('/catalog/')],
     ['name' => 'Карта',    'href' => home_url('/map/')],
-    ['name' => 'Новости',  'href' => home_url('/news/')],
     ['name' => 'О нас',    'href' => home_url('/about/')],
     ['name' => 'Контакты', 'href' => home_url('/contacts/')],
 ];

@@ -20,6 +20,7 @@
     center: [54.7104, 20.4522], // Калининград
     zoom: 10,
     layers: [osm],
+    attributionControl: false,
   });
 
   L.control.layers({ "Карта": osm, "Спутник": sat }).addTo(map);

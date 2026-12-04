@@ -18,10 +18,7 @@ $hero_image    = Settings::get('hero_image') ?: (get_template_directory_uri() . 
 $seo_text      = Settings::get('seo_homepage_text');
 
 $locations = rkk_get_location_options();
-$land_uses = get_terms(['taxonomy' => Post_Types::TAX_LAND_USE, 'hide_empty' => false]);
-if (is_wp_error($land_uses)) {
-    $land_uses = [];
-}
+$land_uses = rkk_get_active_land_uses();
 
 $popular = Listing_Service::query_catalog(['featured' => true, 'size' => 6]);
 if (count($popular['items']) < 6) {
@@ -34,7 +31,7 @@ $collections = Seo_Router::collections();
 $faqs = [
     [
         'q' => 'Какие земельные участки лучше выбрать для строительства дома в Калининградской области?',
-        'a' => 'Для постоянного проживания и прописки оптимально подходят участки категорий ИЖС (индивидуальное жилищное строительство) и ЛПХ в границах населённых пунктов. В нашем каталоге более 1 180 предложений ИЖС в Гурьевском, Зеленоградском, Багратионовском районах и Калининграде.',
+        'a' => 'Для постоянного проживания и прописки оптимально подходят участки категорий ИЖС (индивидуальное жилищное строительство) и ЛПХ в границах населённых пунктов. В нашем каталоге более 2 500 участков ИЖС в Гурьевском, Зеленоградском, Багратионовском районах и Калининграде.',
     ],
     [
         'q' => 'Как проверить границы и юридическую чистоту участка перед покупкой?',
@@ -114,22 +111,15 @@ echo '<script type="application/ld+json">' . wp_json_encode($faq_schema, JSON_UN
                 </h2>
                 <form action="<?php echo esc_url(rkk_catalog_url()); ?>" method="get" class="space-y-3">
                     <div>
-                        <label class="block text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Район / Нас. пункт</label>
-                        <select name="location_id" class="w-full rounded-lg border bg-background px-3 py-2 text-sm">
-                            <option value="">Вся Калининградская область</option>
-                            <?php foreach ($locations as $loc) : ?>
-                                <option value="<?php echo esc_attr((string) $loc['id']); ?>">
-                                    <?php echo esc_html(str_repeat('— ', $loc['depth']) . $loc['name']); ?>
-                                </option>
-                            <?php endforeach; ?>
-                        </select>
+                        <label class="block text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Район / Нас. пункты</label>
+                        <?php get_template_part('template-parts/location', 'picker', ['selected_ids' => [], 'placeholder' => 'Вся Калининградская область']); ?>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-1">Назначение (ВРИ)</label>
                         <select name="land_use_id" class="w-full rounded-lg border bg-background px-3 py-2 text-sm">
                             <option value="">Любое назначение</option>
                             <?php foreach ($land_uses as $u) : ?>
-                                <option value="<?php echo esc_attr((string) $u->term_id); ?>"><?php echo esc_html($u->name); ?></option>
+                                <option value="<?php echo esc_attr((string) $u['id']); ?>"><?php echo esc_html($u['name'] . ' (' . number_format($u['count'], 0, ',', ' ') . ')'); ?></option>
                             <?php endforeach; ?>
                         </select>
                     </div>
@@ -192,7 +182,7 @@ echo '<script type="application/ld+json">' . wp_json_encode($faq_schema, JSON_UN
                            class="group rounded-xl border bg-card p-4 shadow-xs hover:border-primary hover:shadow-md transition flex items-center justify-between gap-3">
                             <div>
                                 <div class="font-bold text-base group-hover:text-primary transition-colors"><?php echo esc_html($d['name']); ?></div>
-                                <div class="text-xs text-muted-foreground mt-0.5"><?php echo esc_html((string) $d['count']); ?> предл.</div>
+                                <div class="text-xs text-muted-foreground mt-0.5"><?php echo esc_html(number_format($d['count'], 0, ',', ' ')); ?> уч.</div>
                             </div>
                             <span class="rounded-lg bg-accent px-2.5 py-1 text-xs font-bold text-accent-foreground">→</span>
                         </a>
@@ -280,86 +270,34 @@ echo '<script type="application/ld+json">' . wp_json_encode($faq_schema, JSON_UN
         </a>
     </section>
 
-    <!-- 6. КАК ПРОХОДИТ ПОКУПКА (4 ШАГА) + ИПОТЕЧНЫЙ КАЛЬКУЛЯТОР -->
-    <section class="grid gap-6 lg:grid-cols-5">
-        <div class="lg:col-span-3 rounded-2xl border bg-card p-6 md:p-8 shadow-xs space-y-6">
+    <!-- 6. КАК ПРОХОДИТ ПОКУПКА (4 ШАГА) -->
+    <section class="rounded-2xl border bg-card p-6 md:p-8 shadow-xs space-y-6">
+        <div class="flex flex-wrap items-end justify-between gap-4">
             <div>
-                <h2 class="text-2xl font-bold">Как проходит покупка участка</h2>
+                <h2 class="text-2xl md:text-3xl font-bold">Как проходит покупка участка</h2>
                 <p class="text-sm text-muted-foreground mt-1">Полное юридическое сопровождение от подбора до выписки ЕГРН на ваше имя</p>
             </div>
-            <div class="grid gap-4 sm:grid-cols-2">
-                <?php
-                $steps = [
-                    ['num' => '01', 'title' => 'Подбор и показ',       'desc' => 'Подбираем участки под ваш бюджет и цель (ПМЖ, море, инвестиции), организуем выезд или видеопоказ.'],
-                    ['num' => '02', 'title' => 'Проверка документов',  'desc' => 'Проверяем выписку ЕГРН, межевание, ВРИ, отсутствие обременений и возможность подключения сетей.'],
-                    ['num' => '03', 'title' => 'Ипотека и маткапитал', 'desc' => 'Помогаем оформить семейную/сельскую ипотеку или использовать средства материнского капитала.'],
-                    ['num' => '04', 'title' => 'Безопасная сделка',    'desc' => 'Готовим договор купли-продажи и проводим регистрацию права собственности в Росреестре.'],
-                ];
-                foreach ($steps as $st) :
-                ?>
-                    <div class="rounded-xl border bg-background p-4">
-                        <div class="text-xs font-extrabold text-primary mb-1">ШАГ <?php echo esc_html($st['num']); ?></div>
-                        <h3 class="font-bold text-base mb-1"><?php echo esc_html($st['title']); ?></h3>
-                        <p class="text-xs md:text-sm text-muted-foreground"><?php echo esc_html($st['desc']); ?></p>
-                    </div>
-                <?php endforeach; ?>
-            </div>
+            <button type="button" data-open-callback
+                    class="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90 transition cursor-pointer">
+                Получить консультацию
+            </button>
         </div>
-
-        <!-- Интерактивный калькулятор ипотеки (усиливает коммерческие и поведенческие факторы) -->
-        <div class="lg:col-span-2 rounded-2xl border bg-accent/50 p-6 md:p-8 shadow-xs flex flex-col justify-between" data-mortgage-calc>
-            <div class="space-y-4">
-                <div>
-                    <span class="inline-block rounded-full bg-primary px-3 py-0.5 text-xs font-semibold text-primary-foreground mb-2">Ипотека и маткапитал</span>
-                    <h2 class="text-xl font-bold">Калькулятор ипотеки на участок</h2>
+        <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <?php
+            $steps = [
+                ['num' => '01', 'title' => 'Подбор и показ',       'desc' => 'Подбираем участки под ваш бюджет и цель (ПМЖ, море, инвестиции), организуем выезд или видеопоказ.'],
+                ['num' => '02', 'title' => 'Проверка документов',  'desc' => 'Проверяем выписку ЕГРН, межевание, ВРИ, отсутствие обременений и возможность подключения сетей.'],
+                ['num' => '03', 'title' => 'Ипотека и маткапитал', 'desc' => 'Помогаем оформить семейную/сельскую ипотеку или использовать средства материнского капитала.'],
+                ['num' => '04', 'title' => 'Безопасная сделка',    'desc' => 'Готовим договор купли-продажи и проводим регистрацию права собственности в Росреестре.'],
+            ];
+            foreach ($steps as $st) :
+            ?>
+                <div class="rounded-xl border bg-background p-5">
+                    <div class="text-xs font-extrabold text-primary mb-1.5">ШАГ <?php echo esc_html($st['num']); ?></div>
+                    <h3 class="font-bold text-base mb-1.5"><?php echo esc_html($st['title']); ?></h3>
+                    <p class="text-xs md:text-sm text-muted-foreground leading-relaxed"><?php echo esc_html($st['desc']); ?></p>
                 </div>
-                <div class="space-y-3 text-sm">
-                    <div>
-                        <label class="flex justify-between font-medium mb-1">
-                            <span>Стоимость участка</span>
-                            <strong data-mc-price-out>1 500 000 ₽</strong>
-                        </label>
-                        <input type="range" min="300000" max="10000000" step="50000" value="1500000" data-mc-price class="w-full accent-primary cursor-pointer">
-                    </div>
-                    <div>
-                        <label class="flex justify-between font-medium mb-1">
-                            <span>Первый взнос (20%)</span>
-                            <strong data-mc-down-out>300 000 ₽</strong>
-                        </label>
-                        <input type="range" min="10" max="70" step="5" value="20" data-mc-down class="w-full accent-primary cursor-pointer">
-                    </div>
-                    <div class="grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-xs font-semibold text-muted-foreground mb-1">Срок (лет)</label>
-                            <select data-mc-years class="w-full rounded-lg border bg-background px-3 py-2 text-sm">
-                                <option value="10">10 лет</option>
-                                <option value="15" selected>15 лет</option>
-                                <option value="20">20 лет</option>
-                                <option value="30">30 лет</option>
-                            </select>
-                        </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-muted-foreground mb-1">Программа (%)</label>
-                            <select data-mc-rate class="w-full rounded-lg border bg-background px-3 py-2 text-sm">
-                                <option value="3">Сельская (3%)</option>
-                                <option value="6" selected>Семейная (6%)</option>
-                                <option value="16">Базовая (16%)</option>
-                            </select>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="mt-5 pt-4 border-t border-primary/20 space-y-3">
-                <div class="flex items-baseline justify-between">
-                    <span class="text-sm text-muted-foreground">Ежемесячный платёж:</span>
-                    <span class="text-2xl font-extrabold text-primary" data-mc-monthly>10 126 ₽/мес</span>
-                </div>
-                <button type="button" data-open-callback
-                        class="w-full rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90 transition cursor-pointer">
-                    Рассчитать и подобрать участок
-                </button>
-            </div>
+            <?php endforeach; ?>
         </div>
     </section>
 

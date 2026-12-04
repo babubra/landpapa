@@ -8,6 +8,7 @@ declare(strict_types=1);
 
 namespace RkkLand\Api;
 
+use RkkLand\Listing_Service;
 use RkkLand\Owner_Repository;
 use RkkLand\Plot_Repository;
 use RkkLand\Post_Types;
@@ -108,6 +109,13 @@ class Rest_Admin
             'permission_callback' => [self::class, 'can_edit'],
         ]);
 
+        // Создать новое объявление из выбранных участков
+        register_rest_route(self::NAMESPACE, '/admin/plots/create-listing', [
+            'methods'             => 'POST',
+            'callback'            => [self::class, 'create_listing_from_plots'],
+            'permission_callback' => [self::class, 'can_edit'],
+        ]);
+
         // NSPD: одиночный запрос и импорт одного элемента из JSON-списка (для батчевого прогресса)
         register_rest_route(self::NAMESPACE, '/admin/plots/nspd-lookup', [
             'methods'             => 'POST',
@@ -159,6 +167,13 @@ class Rest_Admin
                 'callback'            => [self::class, 'delete_owner'],
                 'permission_callback' => [self::class, 'can_edit'],
             ],
+        ]);
+
+        // Поиск объявлений для привязки в админке (по ID, заголовку, локации или слагу)
+        register_rest_route(self::NAMESPACE, '/admin/listings/search', [
+            'methods'             => 'GET',
+            'callback'            => [self::class, 'search_listings'],
+            'permission_callback' => [self::class, 'can_edit'],
         ]);
 
         // Проверка прокси и Telegram
@@ -277,6 +292,81 @@ class Rest_Admin
         $ids    = is_array($body['plot_ids'] ?? null) ? $body['plot_ids'] : [];
         $fields = is_array($body['fields'] ?? null) ? $body['fields'] : [];
         return new WP_REST_Response(['updated' => Plot_Repository::bulk_update($ids, $fields)], 200);
+    }
+
+    /**
+     * Создать новое объявление из выбранных участков с автоподбором локации по адресу.
+     */
+    public static function create_listing_from_plots(WP_REST_Request $request): WP_REST_Response
+    {
+        $body   = $request->get_json_params() ?: [];
+        $ids    = array_values(array_unique(array_filter(array_map('intval', is_array($body['plot_ids'] ?? null) ? $body['plot_ids'] : []))));
+        if ($ids === []) {
+            return new WP_REST_Response(['message' => 'Не выбрано ни одного участка'], 400);
+        }
+
+        $title  = trim(sanitize_text_field((string) ($body['title'] ?? '')));
+        $status = in_array((string) ($body['status'] ?? 'draft'), ['draft', 'publish'], true)
+            ? (string) $body['status']
+            : 'draft';
+
+        // Создаём объявление-черновик
+        $listing_id = wp_insert_post([
+            'post_type'   => Post_Types::CPT_LISTING,
+            'post_status' => $status,
+            'post_title'  => $title !== '' ? $title : 'Продажа участка',
+        ], true);
+
+        if (is_wp_error($listing_id)) {
+            return new WP_REST_Response(['message' => 'Не удалось создать объявление: ' . $listing_id->get_error_message()], 500);
+        }
+
+        $listing_id = (int) $listing_id;
+
+        // Привязываем все выбранные участки и пересчитываем агрегаты
+        Plot_Repository::bulk_assign($ids, $listing_id);
+
+        // Пытаемся автоматически определить локацию по адресу первого участка
+        $first_plot = Plot_Repository::find($ids[0], false);
+        if ($first_plot && !empty($first_plot['address'])) {
+            $addr_lower = mb_strtolower((string) $first_plot['address']);
+            $all_locs   = get_terms(['taxonomy' => Post_Types::TAX_LOCATION, 'hide_empty' => false]);
+            if (!is_wp_error($all_locs) && is_array($all_locs)) {
+                $best_term  = null;
+                $best_depth = -1;
+                foreach ($all_locs as $t) {
+                    $type = (string) get_term_meta($t->term_id, 'location_type', true);
+                    if ($type === 'region') {
+                        continue;
+                    }
+                    $name_l = mb_strtolower($t->name);
+                    if (mb_strlen($name_l) >= 3 && str_contains($addr_lower, $name_l)) {
+                        $depth = count(get_ancestors($t->term_id, Post_Types::TAX_LOCATION, 'taxonomy'));
+                        if ($depth > $best_depth) {
+                            $best_term  = $t;
+                            $best_depth = $depth;
+                        }
+                    }
+                }
+                if ($best_term instanceof \WP_Term) {
+                    wp_set_object_terms($listing_id, [(int) $best_term->term_id], Post_Types::TAX_LOCATION, false);
+                }
+            }
+        }
+
+        // Если название не задано вручную — генерируем умный заголовок сразу
+        $final_title = $title !== '' ? $title : Listing_Service::get_display_title($listing_id);
+        wp_update_post([
+            'ID'         => $listing_id,
+            'post_title' => $final_title,
+        ]);
+
+        return new WP_REST_Response([
+            'listing_id' => $listing_id,
+            'title'      => $final_title,
+            'plots_cnt'  => count($ids),
+            'edit_url'   => admin_url('post.php?post=' . $listing_id . '&action=edit'),
+        ], 201);
     }
 
     public static function nspd_lookup(WP_REST_Request $request): WP_REST_Response
@@ -422,6 +512,79 @@ class Rest_Admin
         $id = (int) $request['id'];
         Owner_Repository::delete($id);
         return new WP_REST_Response(['deleted' => true, 'id' => $id], 200);
+    }
+
+    public static function search_listings(WP_REST_Request $request): WP_REST_Response
+    {
+        $q     = trim((string) ($request->get_param('q') ?: ''));
+        $items = [];
+        $seen  = [];
+
+        $add_post = static function (int $id) use (&$items, &$seen): void {
+            if ($id <= 0 || isset($seen[$id]) || get_post_type($id) !== Post_Types::CPT_LISTING) {
+                return;
+            }
+            $seen[$id] = true;
+            $items[]   = [
+                'id'    => $id,
+                'title' => Listing_Service::get_display_title($id),
+            ];
+        };
+
+        // Поиск по точному ID объявления (например, "1245" или "#1245")
+        $num = ltrim($q, '#');
+        if ($num !== '' && ctype_digit($num)) {
+            $add_post((int) $num);
+        }
+
+        // Поиск по названию локации (например, "Синявино" или "Голубево")
+        if ($q !== '' && mb_strlen($q) >= 2) {
+            $loc_terms = get_terms([
+                'taxonomy'   => Post_Types::TAX_LOCATION,
+                'search'     => $q,
+                'hide_empty' => false,
+                'number'     => 10,
+                'fields'     => 'ids',
+            ]);
+            if (!is_wp_error($loc_terms) && !empty($loc_terms)) {
+                $by_loc = get_posts([
+                    'post_type'      => Post_Types::CPT_LISTING,
+                    'post_status'    => ['publish', 'draft', 'pending'],
+                    'posts_per_page' => 25,
+                    'fields'         => 'ids',
+                    'tax_query'      => [[
+                        'taxonomy'         => Post_Types::TAX_LOCATION,
+                        'field'            => 'term_id',
+                        'terms'            => array_map('intval', $loc_terms),
+                        'include_children' => true,
+                    ]],
+                ]);
+                foreach ($by_loc as $pid) {
+                    $add_post((int) $pid);
+                }
+            }
+        }
+
+        // Поиск по заголовку / описанию
+        $query_args = [
+            'post_type'      => Post_Types::CPT_LISTING,
+            'post_status'    => ['publish', 'draft', 'pending'],
+            'posts_per_page' => 30,
+            'fields'         => 'ids',
+            'orderby'        => 'date',
+            'order'          => 'DESC',
+        ];
+        if ($q !== '') {
+            $query_args['s'] = $q;
+        }
+        foreach (get_posts($query_args) as $pid) {
+            $add_post((int) $pid);
+            if (count($items) >= 40) {
+                break;
+            }
+        }
+
+        return new WP_REST_Response(['items' => $items], 200);
     }
 
     public static function check_proxy(WP_REST_Request $request): WP_REST_Response

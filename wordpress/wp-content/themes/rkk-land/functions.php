@@ -317,7 +317,7 @@ function rkk_catalog_url(): string
 }
 
 /**
- * Получить дерево локаций для селектов и фильтров.
+ * Получить дерево локаций для селектов и фильтров (только районы и нас. пункты, где есть активные участки).
  */
 function rkk_get_location_options(): array
 {
@@ -329,13 +329,37 @@ function rkk_get_location_options(): array
         return [];
     }
 
+    $direct_counts = class_exists(Listing_Service::class)
+        ? Listing_Service::get_active_plot_counts_by_location()
+        : [];
+
     $by_parent = [];
     foreach ($terms as $t) {
         $by_parent[(int) $t->parent][] = $t;
     }
 
+    // Рекурсивно считаем активные участки в каждом узле (сам узел + все потомки)
+    $subtree_counts = [];
+    $calc_count     = static function (int $term_id) use (&$calc_count, &$subtree_counts, $by_parent, $direct_counts): int {
+        if (isset($subtree_counts[$term_id])) {
+            return $subtree_counts[$term_id];
+        }
+        $sum = $direct_counts[$term_id] ?? 0;
+        if (!empty($by_parent[$term_id])) {
+            foreach ($by_parent[$term_id] as $child) {
+                $sum += $calc_count((int) $child->term_id);
+            }
+        }
+        $subtree_counts[$term_id] = $sum;
+        return $sum;
+    };
+
+    foreach ($terms as $t) {
+        $calc_count((int) $t->term_id);
+    }
+
     $flat = [];
-    $walk = static function (int $parent_id, int $depth) use (&$walk, &$flat, $by_parent): void {
+    $walk = static function (int $parent_id, int $depth) use (&$walk, &$flat, $by_parent, $subtree_counts): void {
         if (empty($by_parent[$parent_id])) {
             return;
         }
@@ -346,15 +370,22 @@ function rkk_get_location_options(): array
             return $sa !== $sb ? $sa <=> $sb : strcmp($a->name, $b->name);
         });
         foreach ($list as $t) {
+            $cnt = $subtree_counts[(int) $t->term_id] ?? 0;
+            if ($cnt <= 0) {
+                continue;
+            }
             $type = (string) get_term_meta($t->term_id, 'location_type', true);
             if ($type !== 'region') {
                 $st     = (string) get_term_meta($t->term_id, 'settlement_type', true);
-                $label  = ($st !== '' ? "{$st}. " : '') . $t->name;
+                $label  = class_exists(Listing_Service::class)
+                    ? Listing_Service::format_location_name($t->name, $st)
+                    : ($st !== '' ? "{$st}. {$t->name}" : $t->name);
                 $flat[] = [
                     'id'    => (int) $t->term_id,
-                    'name'  => $label,
+                    'name'  => $label . ' (' . number_format($cnt, 0, ',', ' ') . ')',
                     'depth' => max(0, $depth - 1),
                     'type'  => $type,
+                    'count' => $cnt,
                 ];
             }
             $walk((int) $t->term_id, $depth + 1);
@@ -363,4 +394,110 @@ function rkk_get_location_options(): array
 
     $walk(0, 0);
     return $flat;
+}
+
+/**
+ * Получить дерево локаций (Район/Город -> Посёлки) только с активными участками для мультиселекта с чекбоксами.
+ */
+function rkk_get_location_tree(): array
+{
+    $terms = get_terms([
+        'taxonomy'   => Post_Types::TAX_LOCATION,
+        'hide_empty' => false,
+    ]);
+    if (is_wp_error($terms) || empty($terms)) {
+        return [];
+    }
+
+    $direct_counts = class_exists(Listing_Service::class)
+        ? Listing_Service::get_active_plot_counts_by_location()
+        : [];
+
+    $by_parent = [];
+    $region_id = 0;
+    foreach ($terms as $t) {
+        $type = (string) get_term_meta($t->term_id, 'location_type', true);
+        if ($type === 'region') {
+            $region_id = (int) $t->term_id;
+        }
+        $by_parent[(int) $t->parent][] = $t;
+    }
+
+    $subtree_counts = [];
+    $calc_count     = static function (int $term_id) use (&$calc_count, &$subtree_counts, $by_parent, $direct_counts): int {
+        if (isset($subtree_counts[$term_id])) {
+            return $subtree_counts[$term_id];
+        }
+        $sum = $direct_counts[$term_id] ?? 0;
+        if (!empty($by_parent[$term_id])) {
+            foreach ($by_parent[$term_id] as $child) {
+                $sum += $calc_count((int) $child->term_id);
+            }
+        }
+        $subtree_counts[$term_id] = $sum;
+        return $sum;
+    };
+
+    foreach ($terms as $t) {
+        $calc_count((int) $t->term_id);
+    }
+
+    $top_nodes = $region_id > 0 ? ($by_parent[$region_id] ?? []) : ($by_parent[0] ?? []);
+    usort($top_nodes, static function (WP_Term $a, WP_Term $b): int {
+        $sa = (int) get_term_meta($a->term_id, 'sort_order', true);
+        $sb = (int) get_term_meta($b->term_id, 'sort_order', true);
+        return $sa !== $sb ? $sa <=> $sb : strcmp($a->name, $b->name);
+    });
+
+    $tree = [];
+    foreach ($top_nodes as $node) {
+        $cnt = $subtree_counts[(int) $node->term_id] ?? 0;
+        if ($cnt <= 0) {
+            continue;
+        }
+        $st    = (string) get_term_meta($node->term_id, 'settlement_type', true);
+        $label = class_exists(Listing_Service::class)
+            ? Listing_Service::format_location_name($node->name, $st)
+            : $node->name;
+
+        // Собираем все дочерние посёлки (1–2 уровня в глубину)
+        $children = [];
+        $collect  = static function (int $pid) use (&$collect, &$children, $by_parent, $subtree_counts): void {
+            if (empty($by_parent[$pid])) {
+                return;
+            }
+            foreach ($by_parent[$pid] as $ch) {
+                $ccnt = $subtree_counts[(int) $ch->term_id] ?? 0;
+                if ($ccnt > 0) {
+                    $cst        = (string) get_term_meta($ch->term_id, 'settlement_type', true);
+                    $children[] = [
+                        'id'    => (int) $ch->term_id,
+                        'name'  => class_exists(Listing_Service::class) ? Listing_Service::format_location_name($ch->name, $cst) : $ch->name,
+                        'count' => $ccnt,
+                    ];
+                }
+                $collect((int) $ch->term_id);
+            }
+        };
+        $collect((int) $node->term_id);
+        usort($children, static fn ($a, $b) => strcmp($a['name'], $b['name']));
+
+        $tree[] = [
+            'id'       => (int) $node->term_id,
+            'name'     => $label,
+            'count'    => $cnt,
+            'children' => $children,
+        ];
+    }
+
+    return $tree;
+}
+
+/**
+ * Получить только те ВРИ, в которых есть активные участки.
+ */
+function rkk_get_active_land_uses(): array
+{
+    $hub = class_exists(Listing_Service::class) ? Listing_Service::get_seo_hub_stats() : ['land_uses' => []];
+    return $hub['land_uses'] ?? [];
 }

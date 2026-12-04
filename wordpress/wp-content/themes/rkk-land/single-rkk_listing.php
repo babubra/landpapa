@@ -249,44 +249,6 @@ while (have_posts()) :
                             </button>
                         </div>
                     </div>
-
-                    <?php if ($price_min_raw >= Listing_Service::MIN_SANE_PRICE) : ?>
-                        <div class="rounded-2xl border bg-accent/40 p-5 space-y-3 text-sm" data-mortgage-calc>
-                            <div class="font-bold text-base">Ипотека на этот участок</div>
-                            <input type="hidden" data-mc-price value="<?php echo esc_attr((string) $price_min_raw); ?>">
-                            <div class="grid grid-cols-2 gap-2">
-                                <div>
-                                    <label class="block text-xs text-muted-foreground mb-1">Взнос, %</label>
-                                    <select data-mc-down class="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm">
-                                        <option value="15">15%</option>
-                                        <option value="20" selected>20%</option>
-                                        <option value="30">30%</option>
-                                        <option value="50">50%</option>
-                                    </select>
-                                </div>
-                                <div>
-                                    <label class="block text-xs text-muted-foreground mb-1">Ставка</label>
-                                    <select data-mc-rate class="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm">
-                                        <option value="3">3% (Сельская)</option>
-                                        <option value="6" selected>6% (Семейная)</option>
-                                        <option value="16">16% (Базовая)</option>
-                                    </select>
-                                </div>
-                            </div>
-                            <div>
-                                <label class="block text-xs text-muted-foreground mb-1">Срок</label>
-                                <select data-mc-years class="w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm">
-                                    <option value="10">10 лет</option>
-                                    <option value="15" selected>15 лет</option>
-                                    <option value="20">20 лет</option>
-                                </select>
-                            </div>
-                            <div class="flex items-baseline justify-between pt-2 border-t border-primary/20">
-                                <span class="text-xs text-muted-foreground">Платёж от:</span>
-                                <span class="text-xl font-extrabold text-primary" data-mc-monthly>—</span>
-                            </div>
-                        </div>
-                    <?php endif; ?>
                 </div>
             </aside>
         </div>

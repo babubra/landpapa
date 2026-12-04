@@ -77,7 +77,6 @@ $hub           = class_exists(Listing_Service::class) ? Listing_Service::get_seo
                 <ul class="space-y-2 text-sm text-muted-foreground">
                     <li><a href="<?php echo esc_url(function_exists('rkk_catalog_url') ? rkk_catalog_url() : home_url('/catalog/')); ?>" class="hover:text-primary transition-colors">Каталог участков</a></li>
                     <li><a href="<?php echo esc_url(home_url('/map/')); ?>" class="hover:text-primary transition-colors">Карта участков</a></li>
-                    <li><a href="<?php echo esc_url(home_url('/news/')); ?>" class="hover:text-primary transition-colors">Новости и статьи</a></li>
                     <li><a href="<?php echo esc_url(home_url('/about/')); ?>" class="hover:text-primary transition-colors">О компании</a></li>
                     <li><a href="<?php echo esc_url(home_url('/contacts/')); ?>" class="hover:text-primary transition-colors">Контакты</a></li>
                     <li><a href="<?php echo esc_url(home_url('/privacy-policy/')); ?>" class="hover:text-primary transition-colors">Политика конфиденциальности</a></li>

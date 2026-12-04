@@ -112,13 +112,63 @@
     });
   }
 
-  // 3. Быстрое добавление участка к объявлению (с NSPD) и отвязка
+  // 3. Поиск и привязка существующих участков + быстрое добавление из NSPD
   const plotsBox = document.getElementById("rkk-listing-plots-box");
   if (plotsBox) {
     const listingId = Number(plotsBox.dataset.listingId);
     const addBtn = document.getElementById("rkk-btn-quick-add-plot");
     const msgEl = document.getElementById("rkk-quick-plot-msg");
     const tbody = document.getElementById("rkk-listing-plots-tbody");
+    const existSearch = document.getElementById("rkk-existing-plot-search");
+    const existResults = document.getElementById("rkk-existing-plot-results");
+
+    if (existSearch && existResults) {
+      let epTimer = null;
+      existSearch.addEventListener("input", () => {
+        clearTimeout(epTimer);
+        const q = existSearch.value.trim();
+        if (q.length < 2) {
+          existResults.innerHTML = "";
+          return;
+        }
+        epTimer = setTimeout(async () => {
+          try {
+            const res = await fetch(cfg.restUrl + "/plots?per_page=15&search=" + encodeURIComponent(q), { headers }).then((r) => r.json());
+            const items = res.items || [];
+            if (!items.length) {
+              existResults.innerHTML = '<div class="rkk-dadata-list"><div class="rkk-dadata-item">Участки не найдены</div></div>';
+              return;
+            }
+            const list = document.createElement("div");
+            list.className = "rkk-dadata-list";
+            items.forEach((p) => {
+              const row = document.createElement("div");
+              row.className = "rkk-dadata-item";
+              const sotki = p.area ? (p.area / 100).toFixed(1) + " сот." : "—";
+              const price = p.price_public ? Number(p.price_public).toLocaleString("ru-RU") + " ₽" : "—";
+              const cur = p.listing_id ? ` [сейчас в #${p.listing_id}]` : " [свободен]";
+              row.innerHTML = `<strong>${p.cadastral_number || "#" + p.id}</strong> — ${sotki}, ${price}${cur}<br><small style="color:#64748b">${p.address || ""}</small>`;
+              row.addEventListener("click", async () => {
+                await fetch(cfg.restUrl + "/plots/bulk-assign", {
+                  method: "POST",
+                  headers,
+                  body: JSON.stringify({ plot_ids: [p.id], listing_id: listingId }),
+                });
+                existSearch.value = "";
+                existResults.innerHTML = "";
+                msgEl.textContent = `✅ Участок ${p.cadastral_number || "#" + p.id} привязан к объявлению. Обновляю...`;
+                setTimeout(() => window.location.reload(), 500);
+              });
+              list.appendChild(row);
+            });
+            existResults.innerHTML = "";
+            existResults.appendChild(list);
+          } catch {
+            // Игнорируем
+          }
+        }, 250);
+      });
+    }
 
     addBtn.addEventListener("click", async () => {
       const cad = document.getElementById("rkk-quick-cadastral").value.trim();

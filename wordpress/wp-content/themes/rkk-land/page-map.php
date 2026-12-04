@@ -9,10 +9,32 @@ use RkkLand\Post_Types;
 get_header();
 
 $locations = rkk_get_location_options();
-$land_uses = get_terms(['taxonomy' => Post_Types::TAX_LAND_USE, 'hide_empty' => false]);
-if (is_wp_error($land_uses)) {
-    $land_uses = [];
+$land_uses = rkk_get_active_land_uses();
+
+// Читаем переданные фильтры из URL (например, при переходе из каталога «На карте»)
+$selected_locations = [];
+if (!empty($_GET['locations'])) {
+    $raw_locs           = is_array($_GET['locations']) ? $_GET['locations'] : explode(',', sanitize_text_field(wp_unslash($_GET['locations'])));
+    $selected_locations = array_values(array_unique(array_filter(array_map('intval', $raw_locs))));
+} elseif (isset($_GET['location_id']) && $_GET['location_id'] !== '') {
+    $selected_locations = [(int) $_GET['location_id']];
 }
+
+$land_use_id = isset($_GET['land_use_id']) && $_GET['land_use_id'] !== '' ? (int) $_GET['land_use_id'] : 0;
+$price_min   = isset($_GET['price_min']) && $_GET['price_min'] !== '' ? (int) $_GET['price_min'] : '';
+$price_max   = isset($_GET['price_max']) && $_GET['price_max'] !== '' ? (int) $_GET['price_max'] : '';
+$sotki_min   = isset($_GET['sotki_min']) && $_GET['sotki_min'] !== '' ? (float) $_GET['sotki_min'] : '';
+$sotki_max   = isset($_GET['sotki_max']) && $_GET['sotki_max'] !== '' ? (float) $_GET['sotki_max'] : '';
+
+$catalog_query = array_filter([
+    'locations'   => !empty($selected_locations) ? implode(',', $selected_locations) : '',
+    'land_use_id' => $land_use_id ?: '',
+    'price_min'   => $price_min,
+    'price_max'   => $price_max,
+    'sotki_min'   => $sotki_min,
+    'sotki_max'   => $sotki_max,
+], static fn ($v) => $v !== '' && $v !== null);
+$catalog_back_url = !empty($catalog_query) ? add_query_arg($catalog_query, rkk_catalog_url()) : rkk_catalog_url();
 ?>
 
 <main class="container mx-auto max-w-7xl px-4 py-6">
@@ -21,7 +43,10 @@ if (is_wp_error($land_uses)) {
             <h1 class="text-2xl md:text-3xl font-bold">Карта земельных участков</h1>
             <p class="text-sm text-muted-foreground" id="rkk-map-counter">Загрузка участков...</p>
         </div>
-        <a href="<?php echo esc_url(rkk_catalog_url()); ?>" class="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted transition">
+        <a href="<?php echo esc_url($catalog_back_url); ?>"
+           id="rkk-map-to-catalog"
+           data-base-url="<?php echo esc_url(rkk_catalog_url()); ?>"
+           class="rounded-lg border px-4 py-2 text-sm font-medium hover:bg-muted transition">
             📋 Смотреть списком
         </a>
     </div>
@@ -29,37 +54,32 @@ if (is_wp_error($land_uses)) {
     <!-- Фильтры карты -->
     <form id="rkk-map-filters" class="mb-4 rounded-xl border bg-card p-4 shadow-xs grid gap-3 sm:grid-cols-2 lg:grid-cols-6 items-end">
         <div class="lg:col-span-2">
-            <label class="block text-xs font-semibold text-muted-foreground mb-1">Локация</label>
-            <select name="location_id" class="w-full rounded-lg border bg-background px-3 py-2 text-sm">
-                <option value="">Вся область</option>
-                <?php foreach ($locations as $loc) : ?>
-                    <option value="<?php echo esc_attr((string) $loc['id']); ?>">
-                        <?php echo esc_html(str_repeat('— ', $loc['depth']) . $loc['name']); ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
+            <label class="block text-xs font-semibold text-muted-foreground mb-1">Локации (можно несколько)</label>
+            <?php get_template_part('template-parts/location', 'picker', ['selected_ids' => $selected_locations, 'placeholder' => 'Вся область']); ?>
         </div>
         <div>
             <label class="block text-xs font-semibold text-muted-foreground mb-1">ВРИ</label>
             <select name="land_use_id" class="w-full rounded-lg border bg-background px-3 py-2 text-sm">
                 <option value="">Любое</option>
                 <?php foreach ($land_uses as $u) : ?>
-                    <option value="<?php echo esc_attr((string) $u->term_id); ?>"><?php echo esc_html($u->name); ?></option>
+                    <option value="<?php echo esc_attr((string) $u['id']); ?>" <?php selected($land_use_id, (int) $u['id']); ?>>
+                        <?php echo esc_html($u['name'] . ' (' . number_format($u['count'], 0, ',', ' ') . ')'); ?>
+                    </option>
                 <?php endforeach; ?>
             </select>
         </div>
         <div>
             <label class="block text-xs font-semibold text-muted-foreground mb-1">Цена (₽)</label>
             <div class="grid grid-cols-2 gap-1.5">
-                <input type="number" name="price_min" placeholder="От" class="w-full rounded-lg border bg-background px-2 py-2 text-sm">
-                <input type="number" name="price_max" placeholder="До" class="w-full rounded-lg border bg-background px-2 py-2 text-sm">
+                <input type="number" name="price_min" value="<?php echo esc_attr((string) $price_min); ?>" placeholder="От" class="w-full rounded-lg border bg-background px-2 py-2 text-sm">
+                <input type="number" name="price_max" value="<?php echo esc_attr((string) $price_max); ?>" placeholder="До" class="w-full rounded-lg border bg-background px-2 py-2 text-sm">
             </div>
         </div>
         <div>
             <label class="block text-xs font-semibold text-muted-foreground mb-1">Площадь (сот.)</label>
             <div class="grid grid-cols-2 gap-1.5">
-                <input type="number" step="0.5" name="sotki_min" placeholder="От" class="w-full rounded-lg border bg-background px-2 py-2 text-sm">
-                <input type="number" step="0.5" name="sotki_max" placeholder="До" class="w-full rounded-lg border bg-background px-2 py-2 text-sm">
+                <input type="number" step="0.5" name="sotki_min" value="<?php echo esc_attr((string) $sotki_min); ?>" placeholder="От" class="w-full rounded-lg border bg-background px-2 py-2 text-sm">
+                <input type="number" step="0.5" name="sotki_max" value="<?php echo esc_attr((string) $sotki_max); ?>" placeholder="До" class="w-full rounded-lg border bg-background px-2 py-2 text-sm">
             </div>
         </div>
         <div class="flex gap-2">

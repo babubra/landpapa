@@ -420,19 +420,25 @@ class Listing_Service
 
         global $wpdb;
         $plots_table = Database::plots_table();
+        $posts_table = $wpdb->posts;
 
         $total_listings = (int) wp_count_posts(Post_Types::CPT_LISTING)->publish;
         $plot_totals    = $wpdb->get_row(
             $wpdb->prepare(
-                "SELECT COUNT(*) AS active_plots,
-                        MIN(CASE WHEN price_public >= %d THEN price_public ELSE NULL END) AS min_price
-                 FROM {$plots_table} WHERE status = 'active'",
-                self::MIN_SANE_PRICE
+                "SELECT MIN(CASE WHEN p.price_public >= %d THEN p.price_public ELSE NULL END) AS min_price
+                 FROM {$plots_table} p
+                 INNER JOIN {$posts_table} l ON l.ID = p.listing_id
+                 WHERE p.status = 'active' AND l.post_type = %s AND l.post_status = 'publish'",
+                self::MIN_SANE_PRICE,
+                Post_Types::CPT_LISTING
             ),
             ARRAY_A
         );
 
-        // Все локации с количеством объявлений
+        // Быстрый подсчёт активных участков для каждого термина rkk_location за 1 SQL-запрос
+        $direct_plot_counts = self::get_active_plot_counts_by_location();
+
+        // Все локации с подсчётом именно активных участков
         $all_locs = get_terms([
             'taxonomy'   => Post_Types::TAX_LOCATION,
             'hide_empty' => false,
@@ -447,22 +453,15 @@ class Listing_Service
                     continue;
                 }
 
-                // Для районов и городских округов считаем объявления с учётом дочерних посёлков
                 if ($type === 'district' || $type === 'city') {
-                    $q = new \WP_Query([
-                        'post_type'      => Post_Types::CPT_LISTING,
-                        'post_status'    => 'publish',
-                        'posts_per_page' => 1,
-                        'fields'         => 'ids',
-                        'no_found_rows'  => false,
-                        'tax_query'      => [[
-                            'taxonomy'         => Post_Types::TAX_LOCATION,
-                            'field'            => 'term_id',
-                            'terms'            => [(int) $term->term_id],
-                            'include_children' => true,
-                        ]],
-                    ]);
-                    $cnt = (int) $q->found_posts;
+                    // Суммируем участки самого термина + всех его дочерних посёлков
+                    $cnt      = $direct_plot_counts[(int) $term->term_id] ?? 0;
+                    $children = get_term_children((int) $term->term_id, Post_Types::TAX_LOCATION);
+                    if (!is_wp_error($children)) {
+                        foreach ($children as $child_id) {
+                            $cnt += $direct_plot_counts[(int) $child_id] ?? 0;
+                        }
+                    }
                     if ($cnt > 0) {
                         $districts[] = [
                             'id'            => (int) $term->term_id,
@@ -473,15 +472,18 @@ class Listing_Service
                             'name_locative' => (string) get_term_meta($term->term_id, 'name_locative', true) ?: ('в ' . $term->name),
                         ];
                     }
-                } elseif ($type === 'settlement' && (int) $term->count > 0) {
-                    $st = (string) get_term_meta($term->term_id, 'settlement_type', true);
-                    $top_settlements[] = [
-                        'id'    => (int) $term->term_id,
-                        'name'  => self::format_location_name($term->name, $st),
-                        'slug'  => $term->slug,
-                        'count' => (int) $term->count,
-                        'url'   => Seo_Router::location_url($term),
-                    ];
+                } elseif ($type === 'settlement') {
+                    $cnt = $direct_plot_counts[(int) $term->term_id] ?? 0;
+                    if ($cnt > 0) {
+                        $st                = (string) get_term_meta($term->term_id, 'settlement_type', true);
+                        $top_settlements[] = [
+                            'id'    => (int) $term->term_id,
+                            'name'  => self::format_location_name($term->name, $st),
+                            'slug'  => $term->slug,
+                            'count' => $cnt,
+                            'url'   => Seo_Router::location_url($term),
+                        ];
+                    }
                 }
             }
         }
@@ -489,17 +491,35 @@ class Listing_Service
         usort($districts, static fn ($a, $b) => $b['count'] <=> $a['count']);
         usort($top_settlements, static fn ($a, $b) => $b['count'] <=> $a['count']);
 
-        // ВРИ
-        $land_uses  = [];
-        $use_terms  = get_terms(['taxonomy' => Post_Types::TAX_LAND_USE, 'hide_empty' => false]);
+        // ВРИ с количеством активных участков
+        $use_plot_rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT p.land_use_term_id AS term_id, COUNT(p.id) AS cnt
+                 FROM {$plots_table} p
+                 INNER JOIN {$posts_table} l ON l.ID = p.listing_id
+                 WHERE p.status = 'active' AND p.land_use_term_id IS NOT NULL
+                   AND l.post_type = %s AND l.post_status = 'publish'
+                 GROUP BY p.land_use_term_id",
+                Post_Types::CPT_LISTING
+            ),
+            ARRAY_A
+        ) ?: [];
+        $use_counts = [];
+        foreach ($use_plot_rows as $ur) {
+            $use_counts[(int) $ur['term_id']] = (int) $ur['cnt'];
+        }
+
+        $land_uses = [];
+        $use_terms = get_terms(['taxonomy' => Post_Types::TAX_LAND_USE, 'hide_empty' => false]);
         if (!is_wp_error($use_terms) && is_array($use_terms)) {
             foreach ($use_terms as $u) {
-                if ((int) $u->count > 0) {
+                $cnt = $use_counts[(int) $u->term_id] ?? 0;
+                if ($cnt > 0) {
                     $land_uses[] = [
                         'id'    => (int) $u->term_id,
                         'name'  => $u->name,
                         'slug'  => $u->slug,
-                        'count' => (int) $u->count,
+                        'count' => $cnt,
                         'url'   => Seo_Router::land_use_url($u),
                     ];
                 }
@@ -519,6 +539,41 @@ class Listing_Service
 
         set_transient($cache_key, $stats, 600);
         return $stats;
+    }
+
+    /**
+     * Количество активных участков по каждому term_id таксономии rkk_location (за 1 SQL-запрос).
+     *
+     * @return array<int, int>
+     */
+    public static function get_active_plot_counts_by_location(): array
+    {
+        global $wpdb;
+        $plots_table = Database::plots_table();
+
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT tt.term_id, COUNT(p.id) AS cnt
+                 FROM {$plots_table} p
+                 INNER JOIN {$wpdb->posts} l ON l.ID = p.listing_id
+                 INNER JOIN {$wpdb->term_relationships} tr ON tr.object_id = l.ID
+                 INNER JOIN {$wpdb->term_taxonomy} tt ON tt.term_taxonomy_id = tr.term_taxonomy_id
+                 WHERE p.status = 'active'
+                   AND l.post_type = %s
+                   AND l.post_status = 'publish'
+                   AND tt.taxonomy = %s
+                 GROUP BY tt.term_id",
+                Post_Types::CPT_LISTING,
+                Post_Types::TAX_LOCATION
+            ),
+            ARRAY_A
+        ) ?: [];
+
+        $map = [];
+        foreach ($rows as $row) {
+            $map[(int) $row['term_id']] = (int) $row['cnt'];
+        }
+        return $map;
     }
 
     /**

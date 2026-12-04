@@ -17,7 +17,16 @@ $seo_use    = class_exists(Seo_Router::class) ? Seo_Router::current_land_use() :
 $tax_loc_id = $seo_loc instanceof WP_Term ? (int) $seo_loc->term_id : 0;
 $tax_use_id = $seo_use instanceof WP_Term ? (int) $seo_use->term_id : 0;
 
-$location_id = isset($_GET['location_id']) && $_GET['location_id'] !== '' ? (int) $_GET['location_id'] : $tax_loc_id;
+$selected_locations = [];
+if (!empty($_GET['locations'])) {
+    $raw_locs           = is_array($_GET['locations']) ? $_GET['locations'] : explode(',', sanitize_text_field(wp_unslash($_GET['locations'])));
+    $selected_locations = array_values(array_unique(array_filter(array_map('intval', $raw_locs))));
+} elseif (isset($_GET['location_id']) && $_GET['location_id'] !== '') {
+    $selected_locations = [(int) $_GET['location_id']];
+} elseif ($tax_loc_id > 0) {
+    $selected_locations = [$tax_loc_id];
+}
+
 $land_use_id = isset($_GET['land_use_id']) && $_GET['land_use_id'] !== '' ? (int) $_GET['land_use_id'] : $tax_use_id;
 $price_min   = isset($_GET['price_min']) && $_GET['price_min'] !== '' ? (int) $_GET['price_min'] : ($seo_col['price_min'] ?? '');
 $price_max   = isset($_GET['price_max']) && $_GET['price_max'] !== '' ? (int) $_GET['price_max'] : ($seo_col['price_max'] ?? '');
@@ -27,17 +36,18 @@ $sort        = isset($_GET['sort']) ? sanitize_text_field(wp_unslash($_GET['sort
 $page_num    = max(1, (int) ($_GET['p'] ?? get_query_var('paged') ?: 1));
 
 $query_params = [
-    'location_id' => $location_id ?: null,
-    'land_use_id' => $land_use_id ?: null,
-    'price_min'   => $price_min,
-    'price_max'   => $price_max,
-    'area_min'    => $sotki_min !== '' ? $sotki_min * 100.0 : '',
-    'area_max'    => $sotki_max !== '' ? $sotki_max * 100.0 : '',
-    'sort'        => $sort,
-    'page'        => $page_num,
-    'size'        => 12,
+    'location_id'  => count($selected_locations) === 1 ? $selected_locations[0] : null,
+    'location_ids' => count($selected_locations) > 1 ? $selected_locations : null,
+    'land_use_id'  => $land_use_id ?: null,
+    'price_min'    => $price_min,
+    'price_max'    => $price_max,
+    'area_min'     => $sotki_min !== '' ? $sotki_min * 100.0 : '',
+    'area_max'     => $sotki_max !== '' ? $sotki_max * 100.0 : '',
+    'sort'         => $sort,
+    'page'         => $page_num,
+    'size'         => 12,
 ];
-if (!$location_id && !empty($seo_col['location_ids'])) {
+if (empty($selected_locations) && !empty($seo_col['location_ids'])) {
     $query_params['location_ids'] = $seo_col['location_ids'];
 }
 
@@ -67,24 +77,29 @@ if ($seo_col !== null) {
 }
 
 $locations = rkk_get_location_options();
-$land_uses = get_terms(['taxonomy' => Post_Types::TAX_LAND_USE, 'hide_empty' => false]);
-if (is_wp_error($land_uses)) {
-    $land_uses = [];
-}
+$land_uses = rkk_get_active_land_uses();
 
-// Дочерние посёлки текущего района (для внутренней SEO-перелинковки)
+// Дочерние посёлки текущего района с количеством активных участков
 $child_locations = [];
 if ($seo_loc instanceof WP_Term) {
     $kids = get_terms([
         'taxonomy'   => Post_Types::TAX_LOCATION,
         'parent'     => $seo_loc->term_id,
         'hide_empty' => true,
-        'orderby'    => 'count',
-        'order'      => 'DESC',
-        'number'     => 16,
     ]);
     if (!is_wp_error($kids) && !empty($kids)) {
-        $child_locations = $kids;
+        $loc_plot_counts = Listing_Service::get_active_plot_counts_by_location();
+        foreach ($kids as $kid) {
+            $cnt = $loc_plot_counts[(int) $kid->term_id] ?? 0;
+            if ($cnt > 0) {
+                $child_locations[] = [
+                    'term'  => $kid,
+                    'count' => $cnt,
+                ];
+            }
+        }
+        usort($child_locations, static fn ($a, $b) => $b['count'] <=> $a['count']);
+        $child_locations = array_slice($child_locations, 0, 16);
     }
 }
 ?>
@@ -120,14 +135,15 @@ if ($seo_loc instanceof WP_Term) {
             </a>
         <?php endforeach; ?>
         <?php foreach ($land_uses as $u) : ?>
-            <?php if ((int) $u->count > 0) : ?>
-                <?php
-                $href   = ($seo_loc instanceof WP_Term) ? Seo_Router::location_url($seo_loc, $u) : Seo_Router::land_use_url($u);
-                $active = ($seo_use instanceof WP_Term && $seo_use->term_id === $u->term_id);
+            <?php
+            $u_term = get_term($u['id'], Post_Types::TAX_LAND_USE);
+            if ($u_term instanceof WP_Term) :
+                $href   = ($seo_loc instanceof WP_Term) ? Seo_Router::location_url($seo_loc, $u_term) : Seo_Router::land_use_url($u_term);
+                $active = ($seo_use instanceof WP_Term && $seo_use->term_id === $u_term->term_id);
                 ?>
                 <a href="<?php echo esc_url($href); ?>"
                    class="rounded-full border px-3 py-1 text-xs font-semibold transition <?php echo $active ? 'bg-primary text-primary-foreground border-primary' : 'bg-accent/70 text-accent-foreground border-transparent hover:border-primary'; ?>">
-                    <?php echo esc_html($u->name); ?>
+                    <?php echo esc_html($u['name']); ?>
                 </a>
             <?php endif; ?>
         <?php endforeach; ?>
@@ -137,10 +153,10 @@ if ($seo_loc instanceof WP_Term) {
         <div class="mb-6 rounded-xl border bg-card p-4">
             <div class="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">Населённые пункты (<?php echo esc_html($seo_loc->name); ?>):</div>
             <div class="flex flex-wrap gap-1.5">
-                <?php foreach ($child_locations as $kid) : ?>
-                    <a href="<?php echo esc_url(Seo_Router::location_url($kid)); ?>"
+                <?php foreach ($child_locations as $kid_item) : ?>
+                    <a href="<?php echo esc_url(Seo_Router::location_url($kid_item['term'])); ?>"
                        class="rounded-lg border bg-background px-2.5 py-1 text-xs font-medium hover:border-primary hover:text-primary">
-                        <?php echo esc_html($kid->name); ?> <span class="text-muted-foreground">(<?php echo esc_html((string) $kid->count); ?>)</span>
+                        <?php echo esc_html($kid_item['term']->name); ?> <span class="text-muted-foreground">(<?php echo esc_html((string) $kid_item['count']); ?>)</span>
                     </a>
                 <?php endforeach; ?>
             </div>
@@ -148,26 +164,19 @@ if ($seo_loc instanceof WP_Term) {
     <?php endif; ?>
 
     <!-- Панель фильтров -->
-    <form method="get" action="<?php echo esc_url(rkk_catalog_url()); ?>"
+    <form id="rkk-catalog-filters" method="get" action="<?php echo esc_url(rkk_catalog_url()); ?>"
           class="mb-8 rounded-2xl border bg-card p-5 shadow-xs grid gap-4 sm:grid-cols-2 lg:grid-cols-6 items-end">
         <div class="lg:col-span-2">
-            <label class="block text-xs font-semibold text-muted-foreground mb-1">Локация</label>
-            <select name="location_id" class="w-full rounded-lg border bg-background px-3 py-2 text-sm">
-                <option value="">Вся Калининградская область</option>
-                <?php foreach ($locations as $loc) : ?>
-                    <option value="<?php echo esc_attr((string) $loc['id']); ?>" <?php selected($location_id, $loc['id']); ?>>
-                        <?php echo esc_html(str_repeat('— ', $loc['depth']) . $loc['name']); ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
+            <label class="block text-xs font-semibold text-muted-foreground mb-1">Локации (можно несколько)</label>
+            <?php get_template_part('template-parts/location', 'picker', ['selected_ids' => $selected_locations, 'placeholder' => 'Вся Калининградская область']); ?>
         </div>
         <div>
             <label class="block text-xs font-semibold text-muted-foreground mb-1">ВРИ</label>
             <select name="land_use_id" class="w-full rounded-lg border bg-background px-3 py-2 text-sm">
                 <option value="">Любое</option>
                 <?php foreach ($land_uses as $u) : ?>
-                    <option value="<?php echo esc_attr((string) $u->term_id); ?>" <?php selected($land_use_id, (int) $u->term_id); ?>>
-                        <?php echo esc_html($u->name); ?>
+                    <option value="<?php echo esc_attr((string) $u['id']); ?>" <?php selected($land_use_id, (int) $u['id']); ?>>
+                        <?php echo esc_html($u['name'] . ' (' . number_format($u['count'], 0, ',', ' ') . ')'); ?>
                     </option>
                 <?php endforeach; ?>
             </select>
@@ -198,14 +207,28 @@ if ($seo_loc instanceof WP_Term) {
     <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
         <p class="text-sm text-muted-foreground">
             Найдено участков: <strong class="text-foreground"><?php echo esc_html(number_format($total_plots_match, 0, ',', ' ')); ?></strong>
-            <span class="text-xs">(в <?php echo esc_html(number_format($catalog['total'], 0, ',', ' ')); ?> объявлениях)</span>
         </p>
         <div class="flex items-center gap-3">
-            <a href="<?php echo esc_url(home_url('/map/')); ?>" class="rounded-lg border px-3.5 py-1.5 text-sm font-medium hover:bg-muted transition">
+            <?php
+            $map_locations = !empty($selected_locations) ? $selected_locations : (!empty($seo_col['location_ids']) ? $seo_col['location_ids'] : []);
+            $map_query     = array_filter([
+                'locations'   => !empty($map_locations) ? implode(',', array_map('intval', $map_locations)) : '',
+                'land_use_id' => $land_use_id ?: '',
+                'price_min'   => $price_min,
+                'price_max'   => $price_max,
+                'sotki_min'   => $sotki_min,
+                'sotki_max'   => $sotki_max,
+            ], static fn ($v) => $v !== '' && $v !== null);
+            $map_url = !empty($map_query) ? add_query_arg($map_query, home_url('/map/')) : home_url('/map/');
+            ?>
+            <a href="<?php echo esc_url($map_url); ?>"
+               id="rkk-catalog-to-map"
+               data-base-url="<?php echo esc_url(home_url('/map/')); ?>"
+               class="rounded-lg border px-3.5 py-1.5 text-sm font-medium hover:bg-muted transition">
                 🗺️ На карте
             </a>
             <form method="get" class="flex items-center gap-2">
-                <?php foreach (['location_id', 'land_use_id', 'price_min', 'price_max', 'sotki_min', 'sotki_max'] as $k) : ?>
+                <?php foreach (['locations', 'location_id', 'land_use_id', 'price_min', 'price_max', 'sotki_min', 'sotki_max'] as $k) : ?>
                     <?php if (isset($_GET[$k]) && $_GET[$k] !== '') : ?>
                         <input type="hidden" name="<?php echo esc_attr($k); ?>" value="<?php echo esc_attr(sanitize_text_field(wp_unslash($_GET[$k]))); ?>">
                     <?php endif; ?>

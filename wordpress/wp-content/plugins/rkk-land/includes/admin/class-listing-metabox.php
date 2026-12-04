@@ -19,6 +19,10 @@ class Listing_Metabox
 {
     public static function register(): void
     {
+        add_filter('use_block_editor_for_post_type', static function (bool $use, string $post_type): bool {
+            return $post_type === Post_Types::CPT_LISTING ? false : $use;
+        }, 10, 2);
+
         add_action('add_meta_boxes', [self::class, 'add_boxes']);
         add_action('save_post_' . Post_Types::CPT_LISTING, [self::class, 'save_listing']);
         add_action('save_post_' . Post_Types::CPT_REALTOR, [self::class, 'save_realtor']);
@@ -95,10 +99,18 @@ class Listing_Metabox
         $plots = Plot_Repository::get_by_listing($post->ID, null, true);
         ?>
         <div id="rkk-listing-plots-box" data-listing-id="<?php echo esc_attr((string) $post->ID); ?>">
-            <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;">
-                <input type="text" id="rkk-quick-cadastral" placeholder="Кадастровый номер (39:03:...)" class="regular-text">
+            <!-- 1. Привязать существующий участок из реестра -->
+            <div style="margin-bottom:12px;padding:10px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;">
+                <label for="rkk-existing-plot-search" style="display:block;font-weight:600;margin-bottom:6px;">🔎 Привязать существующий участок из реестра</label>
+                <input type="text" id="rkk-existing-plot-search" placeholder="Введите кадастровый номер или посёлок (например: 39:03: или Синявино)..." class="large-text">
+                <div id="rkk-existing-plot-results" class="rkk-dadata-dropdown" style="max-width:100%;"></div>
+            </div>
+
+            <!-- 2. Или добавить новый по кадастровому номеру из NSPD -->
+            <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center;">
+                <input type="text" id="rkk-quick-cadastral" placeholder="Новый кадастровый номер (39:03:...)" class="regular-text">
                 <input type="number" id="rkk-quick-price" placeholder="Цена ₽" style="width:140px;">
-                <button type="button" class="button button-primary" id="rkk-btn-quick-add-plot">🛰️ Добавить участок из NSPD</button>
+                <button type="button" class="button button-primary" id="rkk-btn-quick-add-plot">🛰️ Загрузить из NSPD и привязать</button>
                 <a href="<?php echo esc_url(admin_url('admin.php?page=rkk-land')); ?>" class="button" target="_blank">Открыть весь реестр</a>
             </div>
             <div id="rkk-quick-plot-msg" style="margin-bottom:8px;"></div>

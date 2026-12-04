@@ -96,6 +96,9 @@
 .leaflet-top, .leaflet-bottom {
   z-index: 10 !important;
 }
+.leaflet-control-attribution {
+  display: none !important;
+}
 .rkk-pin-wrap {
   background: transparent !important;
   border: none !important;

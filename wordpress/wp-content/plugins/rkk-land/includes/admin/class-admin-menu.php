@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace RkkLand\Admin;
 
+use RkkLand\Listing_Service;
 use RkkLand\Post_Types;
 use RkkLand\Settings;
 
@@ -81,7 +82,12 @@ class Admin_Menu
             return;
         }
 
-        wp_enqueue_style('rkk-admin-css', RKK_LAND_URL . 'assets/css/admin.css', [], RKK_LAND_VERSION);
+        $ver_css = file_exists(RKK_LAND_DIR . 'assets/css/admin.css') ? (string) filemtime(RKK_LAND_DIR . 'assets/css/admin.css') : RKK_LAND_VERSION;
+        $ver_pl  = file_exists(RKK_LAND_DIR . 'assets/js/admin-plots.js') ? (string) filemtime(RKK_LAND_DIR . 'assets/js/admin-plots.js') : RKK_LAND_VERSION;
+        $ver_map = file_exists(RKK_LAND_DIR . 'assets/js/admin-map.js') ? (string) filemtime(RKK_LAND_DIR . 'assets/js/admin-map.js') : RKK_LAND_VERSION;
+        $ver_lst = file_exists(RKK_LAND_DIR . 'assets/js/admin-listing.js') ? (string) filemtime(RKK_LAND_DIR . 'assets/js/admin-listing.js') : RKK_LAND_VERSION;
+
+        wp_enqueue_style('rkk-admin-css', RKK_LAND_URL . 'assets/css/admin.css', [], $ver_css);
 
         $common_data = [
             'restUrl'   => esc_url_raw(rest_url('rkk/v1/admin')),
@@ -92,26 +98,26 @@ class Admin_Menu
         ];
 
         if ($hook === 'toplevel_page_rkk-land' || $hook === 'rkk-zemlya_page_rkk-land-owners' || str_ends_with($hook, 'rkk-land-owners')) {
-            wp_enqueue_script('rkk-admin-plots', RKK_LAND_URL . 'assets/js/admin-plots.js', [], RKK_LAND_VERSION, true);
+            wp_enqueue_script('rkk-admin-plots', RKK_LAND_URL . 'assets/js/admin-plots.js', [], $ver_pl, true);
             wp_localize_script('rkk-admin-plots', 'RkkAdmin', $common_data);
         }
 
         if (str_ends_with($hook, 'rkk-land-map')) {
             wp_enqueue_style('leaflet-css', RKK_LAND_URL . 'assets/vendor/leaflet/leaflet.css', [], '1.9.4');
             wp_enqueue_script('leaflet-js', RKK_LAND_URL . 'assets/vendor/leaflet/leaflet.js', [], '1.9.4', true);
-            wp_enqueue_script('rkk-admin-map', RKK_LAND_URL . 'assets/js/admin-map.js', ['leaflet-js'], RKK_LAND_VERSION, true);
+            wp_enqueue_script('rkk-admin-map', RKK_LAND_URL . 'assets/js/admin-map.js', ['leaflet-js'], $ver_map, true);
             wp_localize_script('rkk-admin-map', 'RkkAdmin', $common_data);
         }
 
         if (str_ends_with($hook, 'rkk-land-settings')) {
             wp_enqueue_media();
-            wp_enqueue_script('rkk-admin-plots', RKK_LAND_URL . 'assets/js/admin-plots.js', [], RKK_LAND_VERSION, true);
+            wp_enqueue_script('rkk-admin-plots', RKK_LAND_URL . 'assets/js/admin-plots.js', [], $ver_pl, true);
             wp_localize_script('rkk-admin-plots', 'RkkAdmin', $common_data);
         }
 
         if ($is_listing) {
             wp_enqueue_media();
-            wp_enqueue_script('rkk-admin-listing', RKK_LAND_URL . 'assets/js/admin-listing.js', ['jquery'], RKK_LAND_VERSION, true);
+            wp_enqueue_script('rkk-admin-listing', RKK_LAND_URL . 'assets/js/admin-listing.js', ['jquery'], $ver_lst, true);
             wp_localize_script('rkk-admin-listing', 'RkkAdmin', $common_data);
         }
     }
@@ -170,14 +176,17 @@ class Admin_Menu
             <!-- Панель массовых действий -->
             <div class="rkk-card rkk-bulk-bar" id="rkk-bulk-bar" style="display:none;">
                 <span>Выбрано: <strong id="rkk-selected-count">0</strong></span>
-                <select id="rkk-bulk-listing-select">
+                <button type="button" class="button button-primary" id="rkk-btn-bulk-create-listing">✨ Создать объявление из выбранных</button>
+                <span style="color:#cbd5e1;">|</span>
+                <input type="text" id="rkk-bulk-listing-search" placeholder="Поиск объявления (ID, посёлок)..." style="width:210px;">
+                <select id="rkk-bulk-listing-select" style="max-width:300px;">
                     <option value="">— Привязать к объявлению —</option>
                     <option value="0">Отвязать от объявления</option>
                     <?php foreach ($listings as $l) : ?>
                         <option value="<?php echo esc_attr((string) $l['id']); ?>">#<?php echo esc_html((string) $l['id']); ?> — <?php echo esc_html($l['title']); ?></option>
                     <?php endforeach; ?>
                 </select>
-                <button type="button" class="button" id="rkk-btn-bulk-assign">Применить объявление</button>
+                <button type="button" class="button" id="rkk-btn-bulk-assign">Привязать</button>
                 <select id="rkk-bulk-status-select">
                     <option value="">— Сменить статус —</option>
                     <option value="active">В продаже</option>
@@ -271,6 +280,7 @@ class Admin_Menu
                     </div>
                     <div class="rkk-field rkk-col-2">
                         <label>Привязка к объявлению</label>
+                        <input type="text" id="plot-listing-search" placeholder="Поиск объявления по ID или посёлку (например: Синявино или 1245)..." style="margin-bottom:6px;">
                         <select id="plot-listing-id">
                             <option value="">— Без объявления —</option>
                             <?php foreach ($listings as $l) : ?>
@@ -529,13 +539,13 @@ class Admin_Menu
         $posts = get_posts([
             'post_type'      => Post_Types::CPT_LISTING,
             'post_status'    => ['publish', 'draft', 'pending'],
-            'posts_per_page' => 200,
+            'posts_per_page' => 100,
             'orderby'        => 'date',
             'order'          => 'DESC',
         ]);
         return array_map(static fn (\WP_Post $p): array => [
             'id'    => (int) $p->ID,
-            'title' => $p->post_title,
+            'title' => Listing_Service::get_display_title((int) $p->ID),
         ], $posts);
     }
 }

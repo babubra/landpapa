@@ -115,7 +115,7 @@
     const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
     const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" });
 
-    const map = L.map(listingMapEl, { center: [54.7104, 20.4522], zoom: 12, layers: [osm] });
+    const map = L.map(listingMapEl, { center: [54.7104, 20.4522], zoom: 12, layers: [osm], attributionControl: false });
     listingMapEl._rkkMap = map;
     L.control.layers({ "Карта": osm, "Спутник": sat }).addTo(map);
 
@@ -178,7 +178,7 @@
   if (publicMapEl && typeof L !== "undefined") {
     const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
     const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", { maxZoom: 19, attribution: "© Esri" });
-    const map = L.map(publicMapEl, { center: [54.7104, 20.4522], zoom: 10, layers: [osm] });
+    const map = L.map(publicMapEl, { center: [54.7104, 20.4522], zoom: 10, layers: [osm], attributionControl: false });
     L.control.layers({ "Карта": osm, "Спутник": sat }).addTo(map);
 
     // Отключаем синий контур охвата при наведении на кластер (showCoverageOnHover: false)
@@ -231,6 +231,7 @@
     function buildFilterParams() {
       const fd = filterForm ? new FormData(filterForm) : new FormData();
       const qs = new URLSearchParams();
+      if (fd.get("locations")) qs.set("locations", fd.get("locations"));
       if (fd.get("location_id")) qs.set("location_id", fd.get("location_id"));
       if (fd.get("land_use_id")) qs.set("land_use_id", fd.get("land_use_id"));
       if (fd.get("price_min")) qs.set("price_min", fd.get("price_min"));
@@ -238,6 +239,31 @@
       if (fd.get("sotki_min")) qs.set("area_min", String(Number(fd.get("sotki_min")) * 100));
       if (fd.get("sotki_max")) qs.set("area_max", String(Number(fd.get("sotki_max")) * 100));
       return qs;
+    }
+
+    // Формирует URL-параметры в формате каталога/карты (с сотками) для адресной строки и кнопки «Смотреть списком»
+    function buildUrlFilterParams() {
+      const fd = filterForm ? new FormData(filterForm) : new FormData();
+      const qs = new URLSearchParams();
+      ["locations", "land_use_id", "price_min", "price_max", "sotki_min", "sotki_max"].forEach((key) => {
+        const val = String(fd.get(key) || "").trim();
+        if (val !== "") qs.set(key, val);
+      });
+      return qs;
+    }
+
+    const toCatalogLink = document.getElementById("rkk-map-to-catalog");
+    function syncMapUrlAndLinks(updateHistory = false) {
+      const qs = buildUrlFilterParams();
+      const qStr = qs.toString();
+      if (toCatalogLink) {
+        const base = toCatalogLink.dataset.baseUrl || "/catalog/";
+        toCatalogLink.href = qStr ? base + "?" + qStr : base;
+      }
+      if (updateHistory && window.history?.replaceState) {
+        const nextUrl = qStr ? window.location.pathname + "?" + qStr : window.location.pathname;
+        window.history.replaceState(null, "", nextUrl);
+      }
     }
 
     async function loadViewportPolygons() {
@@ -310,7 +336,7 @@
       }
     }
 
-    async function loadMapPoints() {
+    async function loadMapPoints(fitToResults = false) {
       const qs = buildFilterParams();
 
       counterEl.textContent = "Загрузка...";
@@ -340,8 +366,9 @@
       });
 
       counterEl.textContent = `Найдено участков на карте: ${plots.length.toLocaleString("ru-RU")} (приблизьте для просмотра границ)`;
-      if (firstLoad && bounds.isValid()) {
-        map.fitBounds(bounds, { padding: [40, 40], maxZoom: 13 });
+      if ((firstLoad || fitToResults) && bounds.isValid()) {
+        const hasFilters = buildUrlFilterParams().toString() !== "";
+        map.fitBounds(bounds, { padding: [40, 40], maxZoom: fitToResults || hasFilters ? 15 : 13 });
         firstLoad = false;
       }
       loadViewportPolygons();
@@ -355,53 +382,215 @@
     if (filterForm) {
       filterForm.addEventListener("submit", (e) => {
         e.preventDefault();
-        loadMapPoints();
+        syncMapUrlAndLinks(true);
+        loadMapPoints(true);
       });
-      filterForm.addEventListener("reset", () => {
-        setTimeout(loadMapPoints, 10);
+      filterForm.addEventListener("reset", (e) => {
+        e.preventDefault();
+        // Очищаем также предзаполненные с сервера значения полей (вместо возврата к defaultValue)
+        filterForm.querySelectorAll('input[type="number"], select').forEach((el) => (el.value = ""));
+        filterForm.querySelectorAll("[data-location-picker]").forEach((p) => p.dispatchEvent(new CustomEvent("rkk:clear-picker")));
+        syncMapUrlAndLinks(true);
+        loadMapPoints(true);
       });
     }
 
-    loadMapPoints();
+    syncMapUrlAndLinks(false);
+    loadMapPoints(false);
   }
 
-  // 7. Интерактивные ипотечные калькуляторы (главная и карточка участка)
-  document.querySelectorAll("[data-mortgage-calc]").forEach((box) => {
-    const priceEl = box.querySelector("[data-mc-price]");
-    const downEl = box.querySelector("[data-mc-down]");
-    const yearsEl = box.querySelector("[data-mc-years]");
-    const rateEl = box.querySelector("[data-mc-rate]");
-    const priceOut = box.querySelector("[data-mc-price-out]");
-    const downOut = box.querySelector("[data-mc-down-out]");
-    const monthlyOut = box.querySelector("[data-mc-monthly]");
+  // 7. Мультиселект локаций (каскадные чекбоксы район ↔ посёлки + поиск)
+  document.querySelectorAll("[data-location-picker]").forEach((picker) => {
+    const toggleBtn = picker.querySelector("[data-lp-toggle]");
+    const dropdown = picker.querySelector("[data-lp-dropdown]");
+    const hiddenInput = picker.querySelector("[data-lp-value]");
+    const labelEl = picker.querySelector("[data-lp-label]");
+    const searchInput = picker.querySelector("[data-lp-search]");
+    const clearBtn = picker.querySelector("[data-lp-clear]");
+    const doneBtn = picker.querySelector("[data-lp-done]");
+    const checkboxes = [...picker.querySelectorAll("[data-lp-cb]")];
+    const groups = [...picker.querySelectorAll("[data-lp-group]")];
+    const placeholder = picker.dataset.placeholder || "Вся Калининградская область";
 
-    function recalc() {
-      const price = Number(priceEl?.value || 0);
-      const downPct = Number(downEl?.value || 20);
-      const years = Number(yearsEl?.value || 15);
-      const rate = Number(rateEl?.value || 6);
+    // Синхронизирует состояние родительского чекбокса (checked / indeterminate) по его дочерним
+    function updateGroupParent(group) {
+      const parentCb = group.querySelector("[data-lp-parent-cb]");
+      const childCbs = [...group.querySelectorAll("[data-lp-child-cb]")];
+      if (!parentCb || childCbs.length === 0) return;
 
-      const downSum = Math.round((price * downPct) / 100);
-      const loan = Math.max(0, price - downSum);
-      const months = years * 12;
-      const r = rate / 100 / 12;
-
-      let monthly = 0;
-      if (loan > 0 && months > 0) {
-        monthly = r > 0 ? Math.round((loan * r * Math.pow(1 + r, months)) / (Math.pow(1 + r, months) - 1)) : Math.round(loan / months);
+      const checkedCount = childCbs.filter((cb) => cb.checked).length;
+      if (checkedCount === 0) {
+        parentCb.checked = false;
+        parentCb.indeterminate = false;
+      } else if (checkedCount === childCbs.length) {
+        parentCb.checked = true;
+        parentCb.indeterminate = false;
+      } else {
+        parentCb.checked = false;
+        parentCb.indeterminate = true;
       }
-
-      if (priceOut) priceOut.textContent = price.toLocaleString("ru-RU") + " ₽";
-      if (downOut) downOut.textContent = downSum.toLocaleString("ru-RU") + " ₽";
-      if (monthlyOut) monthlyOut.textContent = monthly.toLocaleString("ru-RU") + " ₽/мес";
     }
 
-    [priceEl, downEl, yearsEl, rateEl].forEach((el) => {
-      if (el) {
-        el.addEventListener("input", recalc);
-        el.addEventListener("change", recalc);
+    // Собирает итоговый список ID и подпись кнопки (целый район идёт одним элементом без дублирования детей)
+    function syncState() {
+      const effectiveItems = [];
+      groups.forEach((group) => {
+        const parentCb = group.querySelector("[data-lp-parent-cb]");
+        const childCbs = [...group.querySelectorAll("[data-lp-child-cb]")];
+        if (!parentCb) return;
+
+        if (parentCb.checked && !parentCb.indeterminate) {
+          effectiveItems.push({ id: parentCb.value, name: parentCb.dataset.lpName || "" });
+        } else {
+          childCbs.forEach((cb) => {
+            if (cb.checked) {
+              effectiveItems.push({ id: cb.value, name: cb.dataset.lpName || "" });
+            }
+          });
+        }
+      });
+
+      hiddenInput.value = effectiveItems.map((it) => it.id).join(",");
+
+      if (effectiveItems.length === 0) {
+        labelEl.textContent = placeholder;
+        labelEl.classList.add("text-muted-foreground");
+        labelEl.classList.remove("font-medium", "text-foreground");
+      } else if (effectiveItems.length <= 2) {
+        labelEl.textContent = effectiveItems.map((it) => it.name).join(", ");
+        labelEl.classList.remove("text-muted-foreground");
+        labelEl.classList.add("font-medium", "text-foreground");
+      } else {
+        labelEl.textContent = `Выбрано локаций: ${effectiveItems.length}`;
+        labelEl.classList.remove("text-muted-foreground");
+        labelEl.classList.add("font-medium", "text-foreground");
+      }
+    }
+
+    function openDropdown() {
+      document.querySelectorAll("[data-lp-dropdown]").forEach((d) => {
+        if (d !== dropdown) d.classList.add("hidden");
+      });
+      dropdown.classList.remove("hidden");
+      if (searchInput) searchInput.focus();
+    }
+
+    function closeDropdown() {
+      dropdown.classList.add("hidden");
+    }
+
+    toggleBtn?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (dropdown.classList.contains("hidden")) openDropdown();
+      else closeDropdown();
+    });
+
+    // Инициализация состояний при загрузке страницы и подписка на каскадные изменения
+    groups.forEach((group) => {
+      const parentCb = group.querySelector("[data-lp-parent-cb]");
+      const childCbs = [...group.querySelectorAll("[data-lp-child-cb]")];
+
+      if (parentCb) {
+        if (parentCb.checked && childCbs.length > 0) {
+          childCbs.forEach((cb) => (cb.checked = true));
+          parentCb.indeterminate = false;
+        } else {
+          updateGroupParent(group);
+        }
+
+        parentCb.addEventListener("change", () => {
+          parentCb.indeterminate = false;
+          childCbs.forEach((cb) => (cb.checked = parentCb.checked));
+          syncState();
+          hiddenInput.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      }
+
+      childCbs.forEach((cb) => {
+        cb.addEventListener("change", () => {
+          updateGroupParent(group);
+          syncState();
+          hiddenInput.dispatchEvent(new Event("change", { bubbles: true }));
+        });
+      });
+    });
+    syncState();
+
+    searchInput?.addEventListener("input", () => {
+      const q = searchInput.value.trim().toLowerCase();
+      groups.forEach((g) => {
+        const gName = g.dataset.groupName || "";
+        const items = [...g.querySelectorAll("[data-lp-item]")];
+        if (!q || gName.includes(q)) {
+          g.classList.remove("hidden");
+          items.forEach((it) => it.classList.remove("hidden"));
+        } else {
+          let anyMatch = false;
+          items.forEach((it) => {
+            const match = (it.dataset.itemName || "").includes(q);
+            it.classList.toggle("hidden", !match);
+            if (match) anyMatch = true;
+          });
+          g.classList.toggle("hidden", !anyMatch);
+        }
+      });
+    });
+
+    function clearAll() {
+      checkboxes.forEach((cb) => {
+        cb.checked = false;
+        cb.indeterminate = false;
+      });
+      syncState();
+      hiddenInput.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    clearBtn?.addEventListener("click", () => {
+      clearAll();
+      if (searchInput) {
+        searchInput.value = "";
+        searchInput.dispatchEvent(new Event("input"));
       }
     });
-    recalc();
+
+    picker.addEventListener("rkk:clear-picker", clearAll);
+
+    doneBtn?.addEventListener("click", () => {
+      closeDropdown();
+      // На карте /map/ кнопка «Готово» сразу применяет фильтр и подлетает к выбранным посёлкам
+      const form = picker.closest("form");
+      if (form && form.id === "rkk-map-filters") {
+        form.dispatchEvent(new Event("submit", { cancelable: true }));
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!picker.contains(e.target)) closeDropdown();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeDropdown();
+    });
   });
+
+  // 8. Синхронизация кнопки «На карте» в каталоге при изменении фильтров до нажатия «Найти»
+  const catalogForm = document.getElementById("rkk-catalog-filters");
+  const catalogToMap = document.getElementById("rkk-catalog-to-map");
+  if (catalogForm && catalogToMap) {
+    let catalogFormDirty = false;
+    catalogForm.addEventListener("input", () => (catalogFormDirty = true));
+    catalogForm.addEventListener("change", () => (catalogFormDirty = true));
+
+    catalogToMap.addEventListener("click", () => {
+      if (!catalogFormDirty) return;
+      const fd = new FormData(catalogForm);
+      const qs = new URLSearchParams();
+      ["locations", "land_use_id", "price_min", "price_max", "sotki_min", "sotki_max"].forEach((key) => {
+        const val = String(fd.get(key) || "").trim();
+        if (val !== "") qs.set(key, val);
+      });
+      const base = catalogToMap.dataset.baseUrl || "/map/";
+      const qStr = qs.toString();
+      catalogToMap.href = qStr ? base + "?" + qStr : base;
+    });
+  }
 })();

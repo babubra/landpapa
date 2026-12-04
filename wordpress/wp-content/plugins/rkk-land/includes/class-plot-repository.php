@@ -960,7 +960,7 @@ class Plot_Repository
             : null;
 
         $listing_id    = !empty($row['listing_id']) ? (int) $row['listing_id'] : null;
-        $listing_title = $listing_id ? get_the_title($listing_id) : null;
+        $listing_title = $listing_id ? Listing_Service::get_display_title($listing_id) : null;
 
         $item = [
             'id'                    => (int) $row['id'],
