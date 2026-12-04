@@ -7,6 +7,8 @@ __pycache__/
 build/
 develop-eggs/
 dist/
+!wordpress/wp-content/themes/rkk-land/assets/dist/
+!wordpress/wp-content/themes/rkk-land/assets/dist/theme.css
 downloads/
 eggs/
 .eggs/
