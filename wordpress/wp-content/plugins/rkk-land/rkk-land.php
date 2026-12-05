@@ -36,6 +36,7 @@ require_once RKK_LAND_DIR . 'includes/services/class-nspd-client.php';
 require_once RKK_LAND_DIR . 'includes/services/class-dadata-client.php';
 require_once RKK_LAND_DIR . 'includes/services/class-telegram-notifier.php';
 require_once RKK_LAND_DIR . 'includes/services/class-email-notifier.php';
+require_once RKK_LAND_DIR . 'includes/services/class-indexnow.php';
 
 // REST API
 require_once RKK_LAND_DIR . 'includes/api/class-rest-public.php';
@@ -48,6 +49,7 @@ require_once RKK_LAND_DIR . 'includes/admin/class-listing-metabox.php';
 // Регистрация всех компонентов
 RkkLand\Post_Types::register();
 RkkLand\Seo_Router::register();
+RkkLand\Services\IndexNow::register();
 RkkLand\Api\Rest_Public::register();
 RkkLand\Api\Rest_Admin::register();
 RkkLand\Admin\Admin_Menu::register();

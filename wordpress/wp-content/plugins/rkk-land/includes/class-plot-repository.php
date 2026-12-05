@@ -766,6 +766,9 @@ class Plot_Repository
                 update_post_meta($listing_id, '_rkk_near_sea', $dist <= self::NEAR_SEA_MAX_KM ? '1' : '0');
             }
         }
+
+        // Хук для сервисов индексации (IndexNow) и кеширования фидов
+        do_action('rkk_listing_synced', $listing_id);
     }
 
     /**

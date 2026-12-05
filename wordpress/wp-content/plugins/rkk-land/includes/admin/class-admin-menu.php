@@ -9,6 +9,7 @@ namespace RkkLand\Admin;
 
 use RkkLand\Listing_Service;
 use RkkLand\Post_Types;
+use RkkLand\Services\IndexNow;
 use RkkLand\Settings;
 
 if (!defined('ABSPATH')) {
@@ -406,19 +407,32 @@ class Admin_Menu
             return;
         }
 
-        $saved_notice = false;
+        $saved_notice    = false;
+        $indexnow_notice = null;
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rkk_settings_nonce']) && wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['rkk_settings_nonce'])), 'rkk_save_settings')) {
-            $raw = isset($_POST['rkk']) && is_array($_POST['rkk']) ? wp_unslash($_POST['rkk']) : [];
-            Settings::update($raw);
-            $saved_notice = true;
+            if (isset($_POST['rkk_indexnow_ping'])) {
+                $indexnow_notice = IndexNow::ping_priority_pages();
+            } else {
+                $raw = isset($_POST['rkk']) && is_array($_POST['rkk']) ? wp_unslash($_POST['rkk']) : [];
+                Settings::update($raw);
+                $saved_notice = true;
+            }
         }
 
-        $s = Settings::all();
+        $s            = Settings::all();
+        $indexnow_key = IndexNow::get_key();
+        $indexnow_url = IndexNow::key_location_url();
+        $indexnow_log = IndexNow::get_last_log();
         ?>
         <div class="wrap rkk-wrap">
             <h1>Настройки РКК Земля</h1>
             <?php if ($saved_notice) : ?>
                 <div class="notice notice-success is-dismissible"><p>Настройки сохранены.</p></div>
+            <?php endif; ?>
+            <?php if ($indexnow_notice !== null) : ?>
+                <div class="notice <?php echo !empty($indexnow_notice['ok']) ? 'notice-success' : 'notice-warning'; ?> is-dismissible">
+                    <p><strong>IndexNow:</strong> <?php echo esc_html((string) ($indexnow_notice['message'] ?? '')); ?> (URL: <?php echo (int) ($indexnow_notice['count'] ?? 0); ?>)</p>
+                </div>
             <?php endif; ?>
 
             <form method="post" class="rkk-settings-form">
@@ -577,6 +591,32 @@ class Admin_Menu
                         <tr><th>Max URL</th><td><input type="url" name="rkk[org_max_url]" value="<?php echo esc_attr($s['org_max_url']); ?>" class="regular-text"></td></tr>
                         <tr><th>ID Яндекс.Метрики</th><td><input type="text" name="rkk[yandex_metrika_id]" value="<?php echo esc_attr($s['yandex_metrika_id']); ?>" class="regular-text" placeholder="Например: 106817393"></td></tr>
                         <tr><th>ID Google Analytics (G-...)</th><td><input type="text" name="rkk[google_analytics_id]" value="<?php echo esc_attr($s['google_analytics_id']); ?>" class="regular-text" placeholder="G-XXXXXXXXXX"></td></tr>
+                        <tr>
+                            <th>IndexNow (Яндекс / Bing)</th>
+                            <td>
+                                <input type="hidden" name="rkk[indexnow_enabled]" value="0">
+                                <label>
+                                    <input type="checkbox" name="rkk[indexnow_enabled]" value="1" <?php checked($s['indexnow_enabled'], '1'); ?>>
+                                    <strong>Автоматически уведомлять Яндекс при изменении объявлений, цен и статусов участков</strong>
+                                </label>
+                                <p class="description">
+                                    Ключ: <input type="text" name="rkk[indexnow_key]" value="<?php echo esc_attr($indexnow_key); ?>" class="regular-text code" style="margin-left:6px;">
+                                </p>
+                                <p class="description">
+                                    Файл верификации: <a href="<?php echo esc_url($indexnow_url); ?>" target="_blank" rel="noopener noreferrer"><code><?php echo esc_html($indexnow_url); ?></code></a>
+                                </p>
+                                <?php if ($indexnow_log !== null) : ?>
+                                    <p class="description">
+                                        Последняя отправка (<?php echo esc_html((string) ($indexnow_log['time'] ?? '')); ?>):
+                                        <strong><?php echo esc_html((string) ($indexnow_log['message'] ?? '')); ?></strong>
+                                        (URL: <?php echo (int) ($indexnow_log['count'] ?? 0); ?>)
+                                    </p>
+                                <?php endif; ?>
+                                <p style="margin-top:8px;">
+                                    <button type="submit" name="rkk_indexnow_ping" value="1" class="button">🚀 Отправить ключевые страницы в Яндекс (IndexNow)</button>
+                                </p>
+                            </td>
+                        </tr>
                     </table>
                 </div>
 

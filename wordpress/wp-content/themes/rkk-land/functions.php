@@ -29,13 +29,70 @@ add_action('after_setup_theme', static function (): void {
 });
 
 /**
+ * Вывод фирменной фавиконки РКК Земля (SVG + PNG 120x120 для Яндекса + 32x32 + ICO + Apple Touch Icon).
+ * Если в Кастомайзере WP загружена пользовательская «Иконка сайта», она имеет приоритет.
+ */
+function rkk_render_favicons(): void
+{
+    if (function_exists('has_site_icon') && has_site_icon()) {
+        return;
+    }
+
+    $img_dir = get_template_directory() . '/assets/img/';
+    $img_uri = get_template_directory_uri() . '/assets/img/';
+    $ver     = file_exists($img_dir . 'favicon.svg') ? (string) filemtime($img_dir . 'favicon.svg') : RKK_THEME_VERSION;
+
+    echo '<link rel="icon" href="' . esc_url($img_uri . 'favicon.svg?v=' . $ver) . '" type="image/svg+xml">' . "\n";
+    if (file_exists($img_dir . 'favicon-120x120.png')) {
+        echo '<link rel="icon" href="' . esc_url($img_uri . 'favicon-120x120.png?v=' . $ver) . '" sizes="120x120" type="image/png">' . "\n";
+    }
+    if (file_exists($img_dir . 'favicon-32x32.png')) {
+        echo '<link rel="icon" href="' . esc_url($img_uri . 'favicon-32x32.png?v=' . $ver) . '" sizes="32x32" type="image/png">' . "\n";
+    }
+    if (file_exists($img_dir . 'favicon.ico')) {
+        echo '<link rel="shortcut icon" href="' . esc_url($img_uri . 'favicon.ico?v=' . $ver) . '" type="image/x-icon">' . "\n";
+    }
+    if (file_exists($img_dir . 'apple-touch-icon.png')) {
+        echo '<link rel="apple-touch-icon" sizes="180x180" href="' . esc_url($img_uri . 'apple-touch-icon.png?v=' . $ver) . '">' . "\n";
+    }
+}
+add_action('wp_head', 'rkk_render_favicons', 2);
+add_action('admin_head', 'rkk_render_favicons', 2);
+add_action('login_head', 'rkk_render_favicons', 2);
+
+/**
  * Проверка, открыт ли сайт на локальном хосте (чтобы не слать тестовые хиты в боевую Метрику/GA4).
+ * Учитывает reverse-proxy (X-Forwarded-Host) и настроенный домен сайта (home_url).
  */
 function rkk_is_local_host(): bool
 {
-    $host = strtolower((string) ($_SERVER['HTTP_HOST'] ?? ''));
-    $host = (string) preg_replace('/:\d+$/', '', $host);
-    return $host === '' || $host === 'localhost' || $host === '127.0.0.1' || $host === '::1' || str_ends_with($host, '.local');
+    $is_local = static function (string $h): bool {
+        $h = strtolower(trim(explode(',', $h)[0]));
+        $h = (string) preg_replace('/:\d+$/', '', $h);
+        return $h === ''
+            || $h === 'localhost'
+            || $h === '127.0.0.1'
+            || $h === '::1'
+            || str_ends_with($h, '.local')
+            || str_ends_with($h, '.test');
+    };
+
+    $forwarded = (string) ($_SERVER['HTTP_X_FORWARDED_HOST'] ?? '');
+    if ($forwarded !== '') {
+        return $is_local($forwarded);
+    }
+
+    $http_host = (string) ($_SERVER['HTTP_HOST'] ?? '');
+    if ($http_host !== '' && !$is_local($http_host)) {
+        return false;
+    }
+
+    $home_host = (string) wp_parse_url(home_url('/'), PHP_URL_HOST);
+    if ($home_host !== '' && !$is_local($home_host)) {
+        return false;
+    }
+
+    return true;
 }
 
 add_action('wp_enqueue_scripts', static function (): void {

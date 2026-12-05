@@ -93,6 +93,10 @@ class Settings
             'yandex_metrika_id'   => '',
             'google_analytics_id' => '',
 
+            // Ускоренная индексация (IndexNow для Яндекса и Bing)
+            'indexnow_enabled'    => '1',
+            'indexnow_key'        => '',
+
             // Юридические реквизиты (коммерческие факторы Яндекса)
             'company_legal_name'  => '',
             'company_inn'         => '',

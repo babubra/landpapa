@@ -265,6 +265,12 @@ class Seo_Router
 
         $req_path = trim((string) wp_parse_url((string) ($_SERVER['REQUEST_URI'] ?? ''), PHP_URL_PATH), '/');
 
+        // 301 со старого /sitemap.xml (добавленного в Яндекс.Вебмастере) на нативную карту WP
+        if ($req_path === 'sitemap.xml') {
+            wp_safe_redirect(home_url('/wp-sitemap.xml'), 301);
+            exit;
+        }
+
         if (preg_match('#^catalog/(location|use)/(.+)$#', $req_path)) {
             if (self::$current_location instanceof \WP_Term) {
                 wp_safe_redirect(self::location_url(self::$current_location), 301);
