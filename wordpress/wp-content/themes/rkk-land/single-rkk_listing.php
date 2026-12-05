@@ -85,11 +85,11 @@ while (have_posts()) :
 
         <div class="grid gap-8 lg:grid-cols-3">
             <!-- Левая колонка (2/3) -->
-            <div class="lg:col-span-2 space-y-8">
+            <div class="min-w-0 lg:col-span-2 space-y-6 sm:space-y-8">
                 <?php if ($map_first_mode) : ?>
                     <!-- Чистая интерактивная карта полигонов (без дублирующей вкладки «Схема / Фото») -->
                     <section class="rounded-2xl border bg-card overflow-hidden shadow-xs">
-                        <div class="flex flex-wrap items-center justify-between gap-3 border-b bg-muted/40 px-5 py-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2 sm:gap-3 border-b bg-muted/40 px-4 sm:px-5 py-3">
                             <div class="flex items-center gap-2 text-sm font-bold">
                                 <span>🗺️ Расположение и границы на карте</span>
                             </div>
@@ -98,7 +98,7 @@ while (have_posts()) :
                                 <span class="flex items-center gap-1"><span class="inline-block h-2.5 w-2.5 rounded-full bg-orange-500"></span> Бронь</span>
                             </div>
                         </div>
-                        <div id="rkk-listing-map" class="h-[460px] w-full"
+                        <div id="rkk-listing-map" class="h-[340px] sm:h-[460px] w-full"
                              data-plots="<?php echo esc_attr(wp_json_encode($map_plots)); ?>"></div>
                     </section>
                 <?php else : ?>
@@ -133,9 +133,9 @@ while (have_posts()) :
 
                 <!-- Описание -->
                 <?php if (get_the_content() !== '') : ?>
-                    <section class="rounded-2xl border bg-card p-6 shadow-xs">
+                    <section class="rounded-2xl border bg-card p-4 sm:p-6 shadow-xs min-w-0">
                         <h2 class="text-xl font-bold mb-4">Описание участка</h2>
-                        <div class="prose max-w-none dark:prose-invert text-foreground/90 leading-relaxed space-y-3">
+                        <div class="prose max-w-none dark:prose-invert text-foreground/90 leading-relaxed space-y-3 break-words">
                             <?php the_content(); ?>
                         </div>
                     </section>
@@ -143,9 +143,9 @@ while (have_posts()) :
 
                 <!-- Таблица участков объявления -->
                 <?php if (!empty($plots)) : ?>
-                    <section class="rounded-2xl border bg-card p-6 shadow-xs">
+                    <section class="rounded-2xl border bg-card p-4 sm:p-6 shadow-xs min-w-0">
                         <h2 class="text-xl font-bold mb-4">Кадастровые участки в предложении (<?php echo esc_html((string) count($plots)); ?>)</h2>
-                        <div class="overflow-x-auto">
+                        <div class="overflow-x-auto -mx-1 px-1">
                             <table class="w-full text-sm text-left">
                                 <thead class="border-b text-xs uppercase text-muted-foreground">
                                     <tr>
@@ -185,7 +185,7 @@ while (have_posts()) :
 
                 <!-- Нижняя карта участков (выводится только если наверху показана галерея 2+ фото) -->
                 <?php if (!$map_first_mode && !empty($map_plots)) : ?>
-                    <section class="rounded-2xl border bg-card p-6 shadow-xs">
+                    <section class="rounded-2xl border bg-card p-4 sm:p-6 shadow-xs min-w-0">
                         <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
                             <h2 class="text-xl font-bold">Границы участка на карте (ЕГРН / НСПД)</h2>
                             <div class="flex items-center gap-3 text-xs text-muted-foreground">
@@ -193,16 +193,16 @@ while (have_posts()) :
                                 <span class="flex items-center gap-1"><span class="inline-block h-2.5 w-2.5 rounded-full bg-orange-500"></span> Бронь</span>
                             </div>
                         </div>
-                        <div id="rkk-listing-map" class="h-[420px] w-full rounded-xl overflow-hidden border"
+                        <div id="rkk-listing-map" class="h-[340px] sm:h-[420px] w-full rounded-xl overflow-hidden border"
                              data-plots="<?php echo esc_attr(wp_json_encode($map_plots)); ?>"></div>
                     </section>
                 <?php endif; ?>
             </div>
 
-            <!-- Правая колонка (1/3): Цена, характеристики, риэлтор и ипотечный калькулятор -->
-            <aside class="lg:col-span-1">
+            <!-- Правая колонка (1/3): Цена, характеристики, риэлтор -->
+            <aside class="min-w-0 lg:col-span-1">
                 <div class="sticky top-24 space-y-5">
-                    <div class="rounded-2xl border bg-card p-6 shadow-sm space-y-5">
+                    <div class="rounded-2xl border bg-card p-5 sm:p-6 shadow-sm space-y-5">
                         <div>
                             <div class="text-sm text-muted-foreground mb-1">Стоимость</div>
                             <div class="text-3xl font-bold text-primary"><?php echo esc_html(Listing_Service::format_price_range($listing_id)); ?></div>
@@ -256,7 +256,7 @@ while (have_posts()) :
         <!-- Похожие участки рядом (внутренняя SEO-перелинковка) -->
         <?php if (!empty($similar)) : ?>
             <section class="mt-14 pt-10 border-t">
-                <div class="mb-6 flex items-center justify-between gap-4">
+                <div class="mb-6 flex flex-wrap items-center justify-between gap-2 sm:gap-4">
                     <h2 class="text-2xl font-bold">Похожие участки рядом</h2>
                     <?php if ($loc && !is_wp_error($loc['url'])) : ?>
                         <a href="<?php echo esc_url($loc['url']); ?>" class="text-sm font-semibold text-primary hover:underline">

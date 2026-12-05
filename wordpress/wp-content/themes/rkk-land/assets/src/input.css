@@ -71,6 +71,7 @@
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
+    overflow-x: clip;
   }
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-heading);
@@ -84,6 +85,11 @@
 @media (max-width: 782px) {
   .admin-bar header.sticky {
     top: 46px;
+  }
+}
+@media (max-width: 600px) {
+  .admin-bar header.sticky {
+    top: 0;
   }
 }
 
