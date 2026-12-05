@@ -9,6 +9,7 @@ namespace RkkLand\Admin;
 
 use RkkLand\Listing_Service;
 use RkkLand\Post_Types;
+use RkkLand\Services\Feed_Generator;
 use RkkLand\Services\IndexNow;
 use RkkLand\Settings;
 
@@ -409,12 +410,17 @@ class Admin_Menu
 
         $saved_notice    = false;
         $indexnow_notice = null;
+        $feeds_cleared   = false;
         if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['rkk_settings_nonce']) && wp_verify_nonce(sanitize_text_field(wp_unslash($_POST['rkk_settings_nonce'])), 'rkk_save_settings')) {
             if (isset($_POST['rkk_indexnow_ping'])) {
                 $indexnow_notice = IndexNow::ping_priority_pages();
+            } elseif (isset($_POST['rkk_feeds_clear'])) {
+                Feed_Generator::clear_cache();
+                $feeds_cleared = true;
             } else {
                 $raw = isset($_POST['rkk']) && is_array($_POST['rkk']) ? wp_unslash($_POST['rkk']) : [];
                 Settings::update($raw);
+                Feed_Generator::clear_cache();
                 $saved_notice = true;
             }
         }
@@ -423,11 +429,16 @@ class Admin_Menu
         $indexnow_key = IndexNow::get_key();
         $indexnow_url = IndexNow::key_location_url();
         $indexnow_log = IndexNow::get_last_log();
+        $feed_urls    = Feed_Generator::get_feed_urls();
+        $feed_stats   = Feed_Generator::get_stats();
         ?>
         <div class="wrap rkk-wrap">
             <h1>Настройки РКК Земля</h1>
             <?php if ($saved_notice) : ?>
-                <div class="notice notice-success is-dismissible"><p>Настройки сохранены.</p></div>
+                <div class="notice notice-success is-dismissible"><p>Настройки сохранены (кэш XML-фидов сброшен).</p></div>
+            <?php endif; ?>
+            <?php if ($feeds_cleared) : ?>
+                <div class="notice notice-success is-dismissible"><p>Кэш всех XML-фидов очищен — при следующем обращении они пересоберутся из актуальной базы.</p></div>
             <?php endif; ?>
             <?php if ($indexnow_notice !== null) : ?>
                 <div class="notice <?php echo !empty($indexnow_notice['ok']) ? 'notice-success' : 'notice-warning'; ?> is-dismissible">
@@ -615,6 +626,67 @@ class Admin_Menu
                                 <p style="margin-top:8px;">
                                     <button type="submit" name="rkk_indexnow_ping" value="1" class="button">🚀 Отправить ключевые страницы в Яндекс (IndexNow)</button>
                                 </p>
+                            </td>
+                        </tr>
+                    </table>
+                </div>
+
+                <div class="rkk-card">
+                    <h2>📦 XML-фиды (Яндекс.Директ / Недвижимость, Авито, Циан)</h2>
+                    <p class="description" style="margin-bottom:12px;">
+                        Автоматическая выгрузка <strong>только активных участков</strong> с валидной ценой (от 50 000 ₽), площадью и кадастровым номером. Пока ссылка фида не добавлена в личный кабинет площадки, никакой публикации и списаний не происходит.
+                    </p>
+                    <table class="form-table">
+                        <tr>
+                            <th>Статус генератора</th>
+                            <td>
+                                <input type="hidden" name="rkk[feeds_enabled]" value="0">
+                                <label>
+                                    <input type="checkbox" name="rkk[feeds_enabled]" value="1" <?php checked($s['feeds_enabled'], '1'); ?>>
+                                    <strong>Включить отдачу XML-фидов</strong>
+                                </label>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Единица выгрузки</th>
+                            <td>
+                                <select name="rkk[feeds_mode]">
+                                    <option value="plots" <?php selected($s['feeds_mode'], 'plots'); ?>>1 активный участок = 1 объект (рекомендуется для Авито, Циан и Директа)</option>
+                                    <option value="listings" <?php selected($s['feeds_mode'], 'listings'); ?>>1 объявление = 1 объект (компактный режим)</option>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Лимит объектов в фиде</th>
+                            <td>
+                                <input type="number" min="0" step="1" name="rkk[feeds_limit]" value="<?php echo esc_attr($s['feeds_limit']); ?>" class="small-text">
+                                <p class="description"><code>0</code> = без ограничений. Можно указать, например, <code>50</code> или <code>100</code> для тестового запуска автозагрузки на Авито/Циан.</p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Статус продавца (Яндекс YRL)</th>
+                            <td>
+                                <select name="rkk[feeds_agent_category]">
+                                    <option value="агентство" <?php selected($s['feeds_agent_category'], 'агентство'); ?>>Агентство</option>
+                                    <option value="собственник" <?php selected($s['feeds_agent_category'], 'собственник'); ?>>Собственник</option>
+                                </select>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Статистика и ссылки фидов</th>
+                            <td>
+                                <p style="margin-top:0;">
+                                    Готово к выгрузке: <strong><?php echo esc_html(number_format((int) $feed_stats['eligible_plots'], 0, ',', ' ')); ?></strong> активных участков
+                                    (с кадастром: <strong><?php echo esc_html(number_format((int) $feed_stats['with_cadastral'], 0, ',', ' ')); ?></strong>,
+                                    объявлений: <strong><?php echo esc_html(number_format((int) $feed_stats['eligible_listings'], 0, ',', ' ')); ?></strong>) →
+                                    попадёт в фид с учётом режима и лимита: <strong><?php echo esc_html(number_format((int) $feed_stats['effective_items'], 0, ',', ' ')); ?></strong>.
+                                </p>
+                                <ul style="margin:8px 0 12px 18px; list-style:disc;">
+                                    <li><strong>Яндекс.Директ (Товарная галерея / ЕПК) и Яндекс.Недвижимость (YRL):</strong> <a href="<?php echo esc_url($feed_urls['yandex-realty']); ?>" target="_blank" rel="noopener noreferrer"><code><?php echo esc_html($feed_urls['yandex-realty']); ?></code></a></li>
+                                    <li><strong>Авито (Avito XML v3):</strong> <a href="<?php echo esc_url($feed_urls['avito']); ?>" target="_blank" rel="noopener noreferrer"><code><?php echo esc_html($feed_urls['avito']); ?></code></a></li>
+                                    <li><strong>Циан (Feed v2):</strong> <a href="<?php echo esc_url($feed_urls['cian']); ?>" target="_blank" rel="noopener noreferrer"><code><?php echo esc_html($feed_urls['cian']); ?></code></a></li>
+                                </ul>
+                                <button type="submit" name="rkk_feeds_clear" value="1" class="button">🔄 Очистить кэш фидов</button>
                             </td>
                         </tr>
                     </table>

@@ -97,6 +97,12 @@ class Settings
             'indexnow_enabled'    => '1',
             'indexnow_key'        => '',
 
+            // XML-фиды (Яндекс.Директ / Недвижимость, Авито, Циан)
+            'feeds_enabled'        => '1',
+            'feeds_mode'           => 'plots',
+            'feeds_limit'          => '0',
+            'feeds_agent_category' => 'агентство',
+
             // Юридические реквизиты (коммерческие факторы Яндекса)
             'company_legal_name'  => '',
             'company_inn'         => '',
