@@ -17,10 +17,10 @@
   document.addEventListener("click", (e) => {
     const link = e.target.closest("a");
     if (!link) return;
-    const href = link.getAttribute("href") || "";
+    const href = (link.getAttribute("href") || "").trim().toLowerCase();
     if (href.startsWith("tel:")) {
       reachGoal("rkk_phone_click");
-    } else if (href.includes("t.me/")) {
+    } else if (href.includes("t.me/") || href.includes("telegram.me/")) {
       reachGoal("rkk_telegram_click");
     } else if (href.includes("/map/")) {
       reachGoal("rkk_open_map");
@@ -62,8 +62,13 @@
     cbModal.classList.remove("flex");
   };
 
-  document.querySelectorAll("[data-open-callback]").forEach((btn) => btn.addEventListener("click", openModal));
-  document.querySelectorAll("[data-close-callback]").forEach((btn) => btn.addEventListener("click", closeModal));
+  document.addEventListener("click", (e) => {
+    if (e.target.closest("[data-open-callback]")) {
+      openModal();
+    } else if (e.target.closest("[data-close-callback]")) {
+      closeModal();
+    }
+  });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") closeModal();
   });

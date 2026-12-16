@@ -33,10 +33,13 @@ while (have_posts()) :
         $gallery[] = ['url' => $ph, 'thumb' => $ph];
     }
 
-    $realtor      = Listing_Service::get_realtor($listing_id);
-    $phone        = ($realtor && !empty($realtor['phone'])) ? $realtor['phone'] : Settings::get('site_phone', '+7 (4012) 12-34-56');
-    $phone_href   = 'tel:' . preg_replace('/[^\d+]/', '', $phone);
-    $contact_name = $realtor ? $realtor['name'] : Settings::get('site_name', 'РКК Земля');
+    $realtor           = Listing_Service::get_realtor($listing_id);
+    $phone             = ($realtor && !empty($realtor['phone'])) ? $realtor['phone'] : Settings::get('site_phone', '+7 (4012) 12-34-56');
+    $phone_href        = 'tel:' . preg_replace('/[^\d+]/', '', $phone);
+    $contact_name      = $realtor ? $realtor['name'] : Settings::get('site_name', 'РКК Земля');
+    $telegram_url      = Settings::get('org_telegram_url', '');
+    $price_range_label = Listing_Service::format_price_range($listing_id);
+    $area_range_label  = Listing_Service::format_area_range($listing_id, true);
 
     $map_plots = [];
     foreach ($plots as $p) {
@@ -77,11 +80,42 @@ while (have_posts()) :
 
         <h1 class="text-2xl md:text-4xl font-bold mb-2"><?php echo esc_html($display_title); ?></h1>
         <?php if ($loc) : ?>
-            <p class="text-muted-foreground mb-6 flex items-center gap-1.5">
-                <svg class="h-4 w-4 text-primary" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+            <p class="text-muted-foreground mb-5 lg:mb-6 flex items-center gap-1.5">
+                <svg class="h-4 w-4 text-primary shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
                 <span><?php echo esc_html($loc['full_label']); ?></span>
             </p>
         <?php endif; ?>
+
+        <!-- Компактная плашка цены и быстрых действий на мобильных (< 1024px) выше карты и таблицы -->
+        <div class="lg:hidden mb-6 rounded-2xl border bg-card p-4 shadow-sm space-y-3">
+            <div class="flex flex-wrap items-baseline justify-between gap-2">
+                <div>
+                    <div class="text-2xl font-bold text-primary leading-tight"><?php echo esc_html($price_range_label); ?></div>
+                    <?php if ($sotka_label !== '') : ?>
+                        <div class="text-xs text-muted-foreground mt-0.5"><?php echo esc_html($sotka_label); ?></div>
+                    <?php endif; ?>
+                </div>
+                <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                    <?php if ($area_range_label !== '') : ?>
+                        <span class="rounded-md bg-muted px-2 py-1 font-semibold text-foreground"><?php echo esc_html($area_range_label); ?></span>
+                    <?php endif; ?>
+                    <?php if (!empty($plots[0]['land_use_name'])) : ?>
+                        <span class="rounded-md bg-accent px-2 py-1 font-semibold text-accent-foreground"><?php echo esc_html($plots[0]['land_use_name']); ?></span>
+                    <?php endif; ?>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <a href="<?php echo esc_attr($phone_href); ?>"
+                   class="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition">
+                    <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
+                    <span>Позвонить</span>
+                </a>
+                <button type="button" data-open-callback
+                        class="inline-flex items-center justify-center rounded-lg border bg-background px-3 py-2.5 text-sm font-semibold hover:bg-muted transition cursor-pointer">
+                    Подобрать
+                </button>
+            </div>
+        </div>
 
         <div class="grid gap-8 lg:grid-cols-3">
             <!-- Левая колонка (2/3) -->
@@ -205,7 +239,7 @@ while (have_posts()) :
                     <div class="rounded-2xl border bg-card p-5 sm:p-6 shadow-sm space-y-5">
                         <div>
                             <div class="text-sm text-muted-foreground mb-1">Стоимость</div>
-                            <div class="text-3xl font-bold text-primary"><?php echo esc_html(Listing_Service::format_price_range($listing_id)); ?></div>
+                            <div class="text-3xl font-bold text-primary"><?php echo esc_html($price_range_label); ?></div>
                             <?php if ($sotka_label !== '') : ?>
                                 <div class="text-sm text-muted-foreground mt-1"><?php echo esc_html($sotka_label); ?></div>
                             <?php endif; ?>
@@ -214,7 +248,7 @@ while (have_posts()) :
                         <dl class="divide-y text-sm">
                             <div class="flex justify-between py-2.5">
                                 <dt class="text-muted-foreground">Площадь</dt>
-                                <dd class="font-semibold"><?php echo esc_html(Listing_Service::format_area_range($listing_id, true)); ?></dd>
+                                <dd class="font-semibold"><?php echo esc_html($area_range_label); ?></dd>
                             </div>
                             <div class="flex justify-between py-2.5">
                                 <dt class="text-muted-foreground">Доступно участков</dt>
@@ -243,6 +277,13 @@ while (have_posts()) :
                                class="flex w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 py-3 text-base font-semibold text-primary-foreground hover:opacity-90 transition">
                                 📞 <?php echo esc_html($phone); ?>
                             </a>
+                            <?php if ($telegram_url !== '') : ?>
+                                <a href="<?php echo esc_url($telegram_url); ?>" target="_blank" rel="noopener noreferrer"
+                                   class="flex w-full items-center justify-center gap-2 rounded-lg border px-4 py-2.5 text-sm font-semibold hover:border-primary hover:text-primary transition">
+                                    <svg class="h-4 w-4 text-sky-500 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
+                                    <span>Написать в Telegram</span>
+                                </a>
+                            <?php endif; ?>
                             <button type="button" data-open-callback
                                     class="w-full rounded-lg border px-4 py-2.5 text-sm font-semibold hover:bg-muted transition cursor-pointer">
                                 Заказать обратный звонок
