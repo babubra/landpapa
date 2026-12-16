@@ -43,22 +43,22 @@ $nav_items = [
 
 <header class="sticky top-0 z-50 w-full border-b bg-background/95 backdrop-blur">
     <div class="container mx-auto px-4">
-        <div class="flex h-16 items-center justify-between gap-4">
+        <div class="flex h-16 items-center justify-between gap-2 sm:gap-4">
             <!-- Логотип -->
-            <a href="<?php echo esc_url(home_url('/')); ?>" class="flex items-center space-x-2.5 shrink-0">
+            <a href="<?php echo esc_url(home_url('/')); ?>" class="flex items-center gap-2 sm:gap-2.5 min-w-0">
                 <?php if (str_starts_with(trim($site_logo), '<svg')) : ?>
-                    <div class="h-10 w-auto text-foreground [&>svg]:h-full [&>svg]:w-auto">
+                    <div class="h-9 sm:h-10 w-auto shrink-0 text-foreground [&>svg]:h-full [&>svg]:w-auto">
                         <?php echo $site_logo; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped ?>
                     </div>
                 <?php else : ?>
-                    <div class="flex h-10 w-10 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-lg">
+                    <div class="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground font-bold text-lg">
                         <?php echo esc_html(mb_substr($site_name, 0, 1)); ?>
                     </div>
                 <?php endif; ?>
-                <div class="flex flex-col leading-tight">
-                    <span class="text-lg font-bold text-foreground"><?php echo esc_html($site_name); ?></span>
+                <div class="flex flex-col leading-tight min-w-0">
+                    <span class="text-base sm:text-lg font-bold text-foreground truncate"><?php echo esc_html($site_name); ?></span>
                     <?php if ($site_subtitle !== '') : ?>
-                        <span class="text-xs text-muted-foreground"><?php echo esc_html($site_subtitle); ?></span>
+                        <span class="text-[11px] sm:text-xs text-muted-foreground truncate"><?php echo esc_html($site_subtitle); ?></span>
                     <?php endif; ?>
                 </div>
             </a>
@@ -73,7 +73,7 @@ $nav_items = [
             </nav>
 
             <!-- Правый блок -->
-            <div class="flex items-center gap-2 sm:gap-3">
+            <div class="flex items-center gap-2 sm:gap-3 shrink-0">
                 <?php if ($telegram_url !== '') : ?>
                     <a href="<?php echo esc_url($telegram_url); ?>" target="_blank" rel="noopener noreferrer"
                        class="hidden xl:flex items-center gap-1.5 text-sm font-medium text-foreground hover:text-primary transition-colors">
@@ -96,10 +96,9 @@ $nav_items = [
 
                 <?php if ($site_phone !== '') : ?>
                     <!-- Компактная кнопка звонка на мобильных (< 768px) -->
-                    <a href="<?php echo esc_attr($phone_href); ?>" aria-label="Позвонить"
-                       class="inline-flex md:hidden h-9 items-center justify-center gap-1.5 rounded-lg bg-primary px-2.5 text-xs font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition">
+                    <a href="<?php echo esc_attr($phone_href); ?>" aria-label="Позвонить" title="Позвонить"
+                       class="inline-flex md:hidden h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs hover:opacity-90 transition">
                         <svg class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/></svg>
-                        <span class="hidden min-[380px]:inline">Позвонить</span>
                     </a>
                 <?php endif; ?>
 
